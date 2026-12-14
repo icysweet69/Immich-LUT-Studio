@@ -2,6 +2,13 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.1.3] - 2026-12-14
+
+### Fixed
+- The before/after preview no longer runs off the page. The picture now scales to fit the browser window (width and height, keeping its shape), adjusts when the window is resized or a phone is turned, and works for both portrait and landscape photos.
+- The split slider is now exactly as wide as the picture, so the divider lines up with the slider handle.
+- After a picture opens, the page scrolls so the whole preview is visible below the header.
+
 ## [0.1.2] - 2026-12-14
 
 ### Added
