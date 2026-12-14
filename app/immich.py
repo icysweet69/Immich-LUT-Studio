@@ -100,7 +100,7 @@ class Immich:
         return self._req("GET", f"/assets/{asset_id}").json()
 
     def download_original(self, asset_id, dest):
-        tmp = dest + ".part"
+        tmp = f"{dest}.{threading.get_ident()}.part"
         with self._req("GET", f"/assets/{asset_id}/original", stream=True, timeout=300) as r:
             with open(tmp, "wb") as f:
                 for chunk in r.iter_content(1024 * 1024):
