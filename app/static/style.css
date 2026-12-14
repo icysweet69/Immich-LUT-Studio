@@ -33,9 +33,20 @@ select, input[type=text], input[type=password] { background: var(--bg); color: v
 .badge { position: absolute; top: 8px; right: 8px; background: var(--good); color: #10200a; font-size: 11px; padding: 2px 6px; border-radius: 6px; font-weight: 700; }
 .editor { display: grid; grid-template-columns: 1fr 300px; gap: 20px; margin-top: 20px; }
 @media (max-width: 900px) { .editor { grid-template-columns: 1fr; } }
-.compare { position: relative; min-height: 260px; background: #000; border-radius: 10px; overflow: hidden; user-select: none; }
-.compare img { display: block; width: 100%; height: auto; }
-.compare .before { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.editor > div { min-width: 0; }
+#editor { scroll-margin-top: var(--header-h, 60px); }
+/* The preview box shrink-wraps the picture. The picture is limited to the
+   column width and to the visible window height (--preview-max-h is set from
+   JS on resize; the calc() is the fallback), so it always fits on screen. */
+.compare { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; background: #000;
+  border-radius: 10px; overflow: hidden; user-select: none; line-height: 0; }
+.compare:not(.ready) { width: 100%; min-height: 260px; }
+.compare img { display: block; width: auto; height: auto; max-width: 100%;
+  max-height: var(--preview-max-h, calc(100vh - 200px)); }
+.compare:not(.ready) #afterImg { display: none; }
+.compare .before { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.compare .label, .compare .spinner { line-height: 1.45; }
+#split { display: block; width: 100%; max-width: 100%; margin: 6px auto 0; accent-color: var(--accent); }
 .compare .label { position: absolute; top: 10px; padding: 2px 8px; border-radius: 6px; background: #0009; font-size: 12px; }
 .compare .l { left: 10px; } .compare .r { right: 10px; }
 .compare .bar { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent2); pointer-events: none; }

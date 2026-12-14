@@ -41,7 +41,7 @@
           <span class="label l">Before</span><span class="label r">After</span>
           <span class="spinner" id="spin">Rendering…</span>
         </div>
-        <input type="range" id="split" min="0" max="100" value="50" style="width:100%;accent-color:var(--accent)">
+        <input type="range" id="split" min="0" max="100" value="50">
         <p class="muted" id="editName"></p>
       </div>
       <div class="panel">
@@ -226,6 +226,7 @@ function openEditor(id) {
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
   $('#processOne').disabled = a.processed;
   $('#afterImg').removeAttribute('src'); $('#beforeImg').removeAttribute('src');
+  $('#compareBox').classList.remove('ready'); fitPreview();
   loadImage($('#beforeImg'), previewUrl(id, 1200, '', true), 'before');
   schedulePreview(0);
   $('#editor').scrollIntoView({behavior: 'smooth'});
@@ -270,6 +271,30 @@ function setSplit() {
   $('#bar').style.left = v + '%';
 }
 $('#split').oninput = setSplit; setSplit();
+
+// Fit the preview into the browser window: the picture may be at most as tall as
+// the visible area below the sticky header, minus room for the split slider and name.
+function fitPreview() {
+  const header = document.querySelector('header');
+  const hh = header ? header.offsetHeight : 0;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const room = Math.max(180, Math.floor(vh - hh - 110));
+  document.documentElement.style.setProperty('--header-h', hh + 'px');
+  document.documentElement.style.setProperty('--preview-max-h', room + 'px');
+}
+window.addEventListener('resize', fitPreview);
+window.addEventListener('orientationchange', fitPreview);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitPreview);
+fitPreview();
+// Keep the split slider exactly as wide as the picture.
+if (window.ResizeObserver) new ResizeObserver(() => { $('#split').style.width = $('#compareBox').offsetWidth + 'px'; }).observe($('#compareBox'));
+$('#afterImg').addEventListener('load', () => {
+  const box = $('#compareBox'), first = !box.classList.contains('ready');
+  box.classList.add('ready');
+  // The page grows once the first picture arrives: bring the whole preview into view.
+  if (first && box.getBoundingClientRect().bottom > (window.visualViewport ? window.visualViewport.height : window.innerHeight))
+    $('#editor').scrollIntoView({behavior: 'smooth'});
+});
 
 async function startProcess(ids) {
   const job = await post('/api/process', {asset_ids: ids, lut: $('#lutSelect').value || null, params: state.params});
