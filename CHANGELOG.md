@@ -2,6 +2,15 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.1.2] - 2026-12-14
+
+### Added
+- HEIC/HEIF (iPhone) and AVIF photos can now be read.
+- At startup the log shows whether RAW support (rawpy/LibRaw) is working, and which version.
+
+### Changed
+- When a picture can't be read, the error now says what kind of file it is (e.g. ORF RAW, HEIC, video) and why the RAW reader rejected it.
+
 ## [0.1.1] - 2026-12-14
 
 ### Fixed

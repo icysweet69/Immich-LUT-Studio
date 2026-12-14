@@ -42,6 +42,44 @@ def _srgb_to_linear(x):
     return np.where(x <= 0.04045, x / 12.92, np.power((x + 0.055) / 1.055, 2.4)).astype(np.float32)
 
 
+try:  # HEIC/HEIF (iPhone) and AVIF support for Pillow
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    try:
+        pillow_heif.register_avif_opener()
+    except Exception:
+        pass
+except ImportError:
+    pass
+
+
+class UnsupportedImage(Exception):
+    pass
+
+
+def sniff(path):
+    """Guess the file type from its first bytes (for error messages)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(32)
+        size = os.path.getsize(path)
+    except OSError as e:
+        return f"unreadable ({e})"
+    kinds = [
+        (b"\xff\xd8\xff", "JPEG"), (b"\x89PNG", "PNG"), (b"IIRO", "Olympus ORF RAW"),
+        (b"IIRS", "Olympus ORF RAW"), (b"MMOR", "Olympus ORF RAW"), (b"FUJIFILM", "Fuji RAF RAW"),
+        (b"II*\x00", "TIFF-based (DNG/NEF/ARW/CR2 ...)"), (b"MM\x00*", "TIFF-based (DNG/NEF ...)"),
+        (b"\x00\x00\x00\x0cJXL", "JPEG XL"), (b"\xff\x0a", "JPEG XL"),
+        (b"<", "HTML/XML text, not an image"), (b"{", "JSON text, not an image"),
+    ]
+    kind = next((name for magic, name in kinds if head.startswith(magic)), None)
+    if not kind and head[4:8] == b"ftyp":
+        brand = head[8:12].decode("ascii", "replace")
+        kind = {"heic": "HEIC", "heix": "HEIC", "mif1": "HEIF", "avif": "AVIF",
+                "crx ": "Canon CR3 RAW"}.get(brand, f"ISO media '{brand}' (video?)")
+    return f"{kind or 'unknown type, starts with ' + head[:8].hex()}, {size / 1e6:.1f} MB"
+
+
 def decode(path, half_size=False):
     """Return a linear float32 RGB image (H, W, 3) in 0..1."""
     try:
@@ -56,9 +94,16 @@ def decode(path, half_size=False):
                 output_color=rawpy.ColorSpace.sRGB,
             )
         return rgb.astype(np.float32) / 65535.0
-    except Exception:
+    except Exception as raw_error:
         # Not a RAW file (e.g. JPEG/HEIC from a phone): open it normally.
-        img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        try:
+            img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        except Exception as img_error:
+            raise UnsupportedImage(
+                f"Cannot read this file ({sniff(path)}). "
+                f"RAW reader: {type(raw_error).__name__}: {raw_error}. "
+                f"Image reader: {img_error}"
+            ) from img_error
         if half_size:
             img.thumbnail((img.width // 2, img.height // 2))
         return _srgb_to_linear(np.asarray(img, np.float32) / 255.0)
