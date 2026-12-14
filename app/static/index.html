@@ -225,7 +225,8 @@ function openEditor(id) {
   $('#editor').style.display = 'grid';
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
   $('#processOne').disabled = a.processed;
-  $('#beforeImg').src = previewUrl(id, 1200, '', true);
+  $('#afterImg').removeAttribute('src'); $('#beforeImg').removeAttribute('src');
+  loadImage($('#beforeImg'), previewUrl(id, 1200, '', true), 'before');
   schedulePreview(0);
   $('#editor').scrollIntoView({behavior: 'smooth'});
 }
@@ -234,12 +235,34 @@ function schedulePreview(delay = 350) {
   clearTimeout(tmr);
   tmr = setTimeout(() => {
     if (!state.current) return;
-    $('#spin').style.display = 'block';
-    const img = new Image();
-    img.onload = () => { $('#afterImg').src = img.src; $('#spin').style.display = 'none'; };
-    img.onerror = () => { $('#spin').textContent = 'Preview failed'; };
-    img.src = previewUrl(state.current, 1200, $('#lutSelect').value, false);
+    loadImage($('#afterImg'), previewUrl(state.current, 1200, $('#lutSelect').value, false), 'after');
   }, delay);
+}
+// Load a preview with fetch so a failure shows the real error message.
+const loading = {};
+let active = 0, failed = false;
+async function loadImage(el, url, key) {
+  const token = (loading[key] = (loading[key] || 0) + 1);
+  const spin = $('#spin');
+  active++; failed = false;
+  spin.textContent = 'Rendering… (the first preview of a RAW can take a few seconds)';
+  spin.style.color = ''; spin.style.display = 'block';
+  try {
+    const r = await fetch(url);
+    if (r.status === 401) { location.href = '/login'; return; }
+    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} throw new Error(m || ('HTTP ' + r.status)); }
+    const blob = await r.blob();
+    if (token !== loading[key]) return;  // a newer request replaced this one
+    if (el.dataset.obj) URL.revokeObjectURL(el.dataset.obj);
+    el.dataset.obj = URL.createObjectURL(blob);
+    el.src = el.dataset.obj;
+  } catch (e) {
+    failed = true;
+    spin.textContent = 'Preview failed: ' + e.message; spin.style.color = 'var(--bad)';
+  } finally {
+    active--;
+    if (!active && !failed) spin.style.display = 'none';
+  }
 }
 function setSplit() {
   const v = $('#split').value;

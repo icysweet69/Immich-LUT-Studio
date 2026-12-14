@@ -2,6 +2,13 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.1.1] - 2026-12-14
+
+### Fixed
+- Preview not showing: opening a picture requested the before and after previews at the same time, and both downloaded the RAW into the same temporary file. That could leave a broken copy in the cache. Downloads are now done once per picture, and a broken cached copy is downloaded again automatically.
+- The preview area now has a minimum height, so the "Rendering…" note and errors are visible before the first image arrives.
+- A failed preview now shows the actual error message in the page and in the Activity log.
+
 ## [0.1.0] - 2026-12-14
 
 First version.

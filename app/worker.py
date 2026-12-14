@@ -48,41 +48,69 @@ def _cache_path(asset_id):
 def fetch_original(asset_id):
     """Download the original once and keep a small on-disk cache."""
     path = _cache_path(asset_id)
-    if not os.path.exists(path):
-        client.download_original(asset_id, path)
-        files = sorted(
-            (os.path.join(config.CACHE_DIR, f) for f in os.listdir(config.CACHE_DIR)
-             if not f.endswith(".part")),
-            key=os.path.getmtime,
-        )
-        for old in files[:-config.CACHE_MAX_FILES]:
-            try:
-                os.remove(old)
-            except OSError:
-                pass
-    else:
-        os.utime(path)
+    with _asset_lock(asset_id):  # one download per picture, even with parallel requests
+        if not os.path.exists(path):
+            client.download_original(asset_id, path)
+            files = sorted(
+                (os.path.join(config.CACHE_DIR, f) for f in os.listdir(config.CACHE_DIR)
+                 if not f.endswith(".part")),
+                key=os.path.getmtime,
+            )
+            for old in files[:-config.CACHE_MAX_FILES]:
+                if old != path:
+                    try:
+                        os.remove(old)
+                    except OSError:
+                        pass
+        else:
+            os.utime(path)
     return path
+
+
+def drop_cached(asset_id):
+    try:
+        os.remove(_cache_path(asset_id))
+    except OSError:
+        pass
+
+
+def decode_original(asset_id, half_size=False):
+    """Decode the cached original; if the cached copy is broken, download it again once."""
+    try:
+        return processing.decode(fetch_original(asset_id), half_size=half_size)
+    except Exception as first:
+        db.log(f"Could not read cached original {asset_id} ({first}); downloading again", "warning")
+        drop_cached(asset_id)
+        return processing.decode(fetch_original(asset_id), half_size=half_size)
 
 
 # ---------------- preview cache ----------------
 _previews = OrderedDict()
 _preview_lock = threading.Lock()
+_asset_locks = {}
+_asset_locks_guard = threading.Lock()
 PREVIEW_SIDE = 1600
 
 
+def _asset_lock(asset_id):
+    with _asset_locks_guard:
+        return _asset_locks.setdefault(asset_id, threading.RLock())
+
+
 def preview_base(asset_id):
-    with _preview_lock:
-        if asset_id in _previews:
-            _previews.move_to_end(asset_id)
-            return _previews[asset_id]
-    lin = processing.decode(fetch_original(asset_id), half_size=True)
-    lin = processing.resize_linear(lin, PREVIEW_SIDE)
-    with _preview_lock:
-        _previews[asset_id] = lin
-        while len(_previews) > 12:
-            _previews.popitem(last=False)
-    return lin
+    # The lock makes parallel previews of the same picture wait for one decode.
+    with _asset_lock(asset_id):
+        with _preview_lock:
+            if asset_id in _previews:
+                _previews.move_to_end(asset_id)
+                return _previews[asset_id]
+        lin = decode_original(asset_id, half_size=True)
+        lin = processing.resize_linear(lin, PREVIEW_SIDE)
+        with _preview_lock:
+            _previews[asset_id] = lin
+            while len(_previews) > 12:
+                _previews.popitem(last=False)
+        return lin
 
 
 def render_preview(asset_id, lut_id, params, max_side, before=False):
@@ -106,8 +134,8 @@ def process_asset(raw_id, lut_id, params, mode, source_album_id):
     lut = luts.load(lut_id) if lut_id else None
     params = processing.clean_params(params)
 
+    lin = decode_original(raw_id)
     src = fetch_original(raw_id)
-    lin = processing.decode(src)
     rgb8 = processing.render(lin, lut, params, seed=hash(raw_id) & 0xFFFFFFFF)
     del lin
 

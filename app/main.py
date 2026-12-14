@@ -235,6 +235,7 @@ def preview(asset_id: str, lut: str = "", exposure: float = 0, temp: float = 0, 
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
+        db.log(f"Preview failed for {asset_id}: {e}", "error")
         raise HTTPException(502, f"Preview failed: {e}")
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
