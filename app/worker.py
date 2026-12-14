@@ -10,7 +10,7 @@ from collections import OrderedDict
 from datetime import datetime
 
 from . import config, db, luts, processing
-from .immich import client
+from .immich import OUTPUT_DEVICE_ID, client
 
 _jobs = OrderedDict()
 _jobs_lock = threading.Lock()
@@ -37,6 +37,47 @@ def _taken_date(asset):
     return datetime.now()
 
 
+# ---------------- access scope ----------------
+# LUT Studio may only touch pictures that are in one of its two input albums
+# (plus its own outputs, for undo). Immich API keys cannot be limited to
+# albums, so this check is the boundary: every route and every download goes
+# through it.
+class OutOfScope(Exception):
+    pass
+
+
+_scope = {"auto": frozenset(), "manual": frozenset(), "ts": 0.0}
+_scope_lock = threading.Lock()
+SCOPE_TTL = 15  # seconds a membership list may be reused for previews/thumbnails
+
+
+def input_scope(fresh=False):
+    """Asset ids currently in the auto and manual input albums."""
+    with _scope_lock:
+        if fresh or time.time() - _scope["ts"] > SCOPE_TTL:
+            auto = client.album_assets(client.ensure_album(config.AUTO_ALBUM))
+            manual = client.album_assets(client.ensure_album(config.MANUAL_ALBUM))
+            _scope.update(auto=frozenset(a["id"] for a in auto),
+                          manual=frozenset(a["id"] for a in manual), ts=time.time())
+        return dict(_scope)
+
+
+def require_input(asset_id, albums=("auto", "manual"), fresh=False):
+    """Raise OutOfScope unless the picture is in one of the given input albums."""
+    scope = input_scope(fresh)
+    if not any(asset_id in scope[a] for a in albums):
+        if not fresh:  # maybe it was added a moment ago
+            scope = input_scope(fresh=True)
+        if not any(asset_id in scope[a] for a in albums):
+            db.log(f"Refused access to {asset_id}: not in the input album(s)", "warning")
+            raise OutOfScope("This picture is not in a LUT Studio input album")
+
+
+def thumbnail(asset_id, size):
+    require_input(asset_id)
+    return client.thumbnail(asset_id, size)
+
+
 def album_name_for(asset):
     return f"{config.FINISHED_ALBUM_PREFIX}{_taken_date(asset).strftime('%Y-%m-%d')}"
 
@@ -46,7 +87,9 @@ def _cache_path(asset_id):
 
 
 def fetch_original(asset_id):
-    """Download the original once and keep a small on-disk cache."""
+    """Download the original once and keep a small on-disk cache.
+    Only pictures in an input album can be downloaded."""
+    require_input(asset_id)
     path = _cache_path(asset_id)
     with _asset_lock(asset_id):  # one download per picture, even with parallel requests
         if not os.path.exists(path):
@@ -72,6 +115,17 @@ def drop_cached(asset_id):
         os.remove(_cache_path(asset_id))
     except OSError:
         pass
+    with _preview_lock:
+        _previews.pop(asset_id, None)
+
+
+def clear_cache():
+    """Remove every cached original (done at startup)."""
+    for f in os.listdir(config.CACHE_DIR):
+        try:
+            os.remove(os.path.join(config.CACHE_DIR, f))
+        except OSError:
+            pass
 
 
 def decode_original(asset_id, half_size=False):
@@ -98,6 +152,7 @@ def _asset_lock(asset_id):
 
 
 def preview_base(asset_id):
+    require_input(asset_id)
     # The lock makes parallel previews of the same picture wait for one decode.
     with _asset_lock(asset_id):
         with _preview_lock:
@@ -123,6 +178,8 @@ def render_preview(asset_id, lut_id, params, max_side, before=False):
 
 # ---------------- processing ----------------
 def process_asset(raw_id, lut_id, params, mode, source_album_id):
+    # Always a fresh check against the album this run takes pictures from.
+    require_input(raw_id, (mode,), fresh=True)
     if db.is_processed(raw_id):
         db.log(f"Skipped {raw_id}: already processed (undo it first to redo)", "info")
         return "skipped"
@@ -157,6 +214,7 @@ def process_asset(raw_id, lut_id, params, mode, source_album_id):
     if source_album_id:
         client.remove_from_album(source_album_id, [raw_id])
     db.add_processed(raw_id, new_id, album_id, album, lut_id, mode, params, out_name)
+    drop_cached(raw_id)  # don't keep a copy of the original once it's done
     lut_name = os.path.splitext(lut_id.split(":", 1)[1])[0] if lut_id else "no LUT"
     db.log(f"{mode.capitalize()}: {name} -> {out_name} with '{lut_name}' in album '{album}'")
     return "done"
@@ -194,6 +252,10 @@ def undo(raw_id):
     if not row:
         raise ValueError("Nothing to undo for this picture")
     try:
+        # Only ever delete a picture that LUT Studio uploaded itself.
+        out = client.asset(row["output_id"])
+        if out.get("deviceId") != OUTPUT_DEVICE_ID:
+            raise OutOfScope(f"{row['output_id']} was not uploaded by LUT Studio, not deleting it")
         client.delete_assets([row["output_id"]])
     except Exception as e:
         db.log(f"Undo: could not delete output in Immich ({e}); removing the record anyway", "warning")

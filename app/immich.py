@@ -8,6 +8,7 @@ import requests
 
 from . import config
 
+OUTPUT_DEVICE_ID = "immich-lut-studio"
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
 
 
@@ -116,7 +117,7 @@ class Immich:
         with open(path, "rb") as f:
             data = {
                 "deviceAssetId": f"lut-studio-{filename}-{int(time.time() * 1000)}",
-                "deviceId": "immich-lut-studio",
+                "deviceId": OUTPUT_DEVICE_ID,
                 "fileCreatedAt": created_at,
                 "fileModifiedAt": created_at,
                 "filename": filename,
