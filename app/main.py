@@ -49,6 +49,11 @@ app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET,
 def startup():
     db.init()
     db.log(f"LUT Studio v{__version__} starting (login mode: {config.AUTH_MODE})")
+    try:
+        import rawpy
+        db.log(f"RAW support: rawpy {rawpy.__version__}, LibRaw {rawpy.libraw_version}")
+    except Exception as e:
+        db.log(f"RAW support is NOT available ({e}). Only JPEG/HEIC will work.", "error")
     if config.AUTH_MODE == "local" and not config.APP_PASSWORD:
         db.log("APP_PASSWORD is not set: nobody can log in until you set it.", "error")
     if not config.IMMICH_API_KEY:
