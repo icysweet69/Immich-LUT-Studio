@@ -70,6 +70,7 @@ def startup():
         default = "builtin:Disposable Flash.cube"
         if ids:
             db.set_setting("favorite_lut", default if default in ids else ids[0])
+    worker.clear_cache()
     worker.start()
 
 
@@ -223,7 +224,9 @@ def album(which: str):
 def thumb(asset_id: str, size: str = "thumbnail"):
     _check_id(asset_id)
     try:
-        data, ctype = client.thumbnail(asset_id, "preview" if size == "preview" else "thumbnail")
+        data, ctype = worker.thumbnail(asset_id, "preview" if size == "preview" else "thumbnail")
+    except worker.OutOfScope as e:
+        raise HTTPException(403, str(e))
     except Exception:
         raise HTTPException(404)
     return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400"})
@@ -237,6 +240,8 @@ def preview(asset_id: str, lut: str = "", exposure: float = 0, temp: float = 0, 
     params = {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette}
     try:
         data = worker.render_preview(asset_id, lut or None, params, size, before)
+    except worker.OutOfScope as e:
+        raise HTTPException(403, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
@@ -257,6 +262,16 @@ def process(body: ProcessBody):
         _check_id(a)
     if not body.asset_ids:
         raise HTTPException(400, "No pictures selected")
+    # Manual runs may only take pictures from the manual input album.
+    try:
+        manual = worker.input_scope(fresh=True)["manual"]
+    except Exception as e:
+        raise HTTPException(502, f"Immich: {e}")
+    outside = [a for a in body.asset_ids if a not in manual]
+    if outside:
+        db.log(f"Refused to process {len(outside)} picture(s) that are not in "
+               f"'{config.MANUAL_ALBUM}'", "warning")
+        raise HTTPException(403, f"{len(outside)} picture(s) are not in '{config.MANUAL_ALBUM}'")
     return worker.submit_manual(body.asset_ids, body.lut, body.params)
 
 

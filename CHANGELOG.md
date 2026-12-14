@@ -2,6 +2,18 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.2.0] - 2026-12-14
+
+### Security
+- LUT Studio can now only touch pictures in its two input albums. Before, the thumbnail, preview and process routes accepted any picture id, so someone logged in to LUT Studio could have viewed or processed any photo the API key's account can see. Now every thumbnail, preview, compare tile, download and processing step checks that the picture is in an input album (processing: checked again with Immich right before the download). Refused requests return 403 and are written to the log.
+- Manual runs only accept pictures from the manual album; automatic runs only from the auto album.
+- Undo only deletes JPEGs that LUT Studio uploaded itself (checked by their Immich device id).
+- Downloaded originals are deleted from `data/cache/` as soon as they are processed, and the cache is emptied at every start.
+- The container is hardened: read-only system files, no Linux capabilities, no privilege escalation, `/tmp` in memory. `./data` stays its only folder.
+
+### Docs
+- README: new "Security" section with the exact 10 API key permissions and what each is for, and the limit that Immich API keys can't be restricted to albums.
+
 ## [0.1.3] - 2026-12-14
 
 ### Fixed

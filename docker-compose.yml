@@ -9,8 +9,19 @@ services:
     env_file: .env
     ports:
       - "8080:8080"
+    # The ONLY folder the container can see is ./data (its own database, LUTs and
+    # a small download cache). Never mount the Immich library or upload folder:
+    # LUT Studio gets pictures through the Immich API, and only from its albums.
     volumes:
       - ./data:/data
+    # Hardening: read-only system files, no Linux capabilities, no privilege escalation.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     # Optional: if Immich runs in Docker on the same VM, uncomment these lines
     # (and the block at the bottom) and use IMMICH_URL=http://immich_server:2283

@@ -23,9 +23,10 @@ Current version: see `VERSION` (also shown in the web page header and on the log
 * A Linux machine (or VM) with Docker that can reach your Immich server, usually the one that runs Immich.
 * Docker with the compose plugin (`docker compose version` should work).
 * An **Immich API key**: in Immich, open *Account Settings → API Keys → New API Key*.
-  Give it these permissions (or simply "all"):
+  Tick **only** these 10 permissions (don't use "all"):
   `album.read`, `album.create`, `albumAsset.create`, `albumAsset.delete`,
   `asset.read`, `asset.view`, `asset.download`, `asset.upload`, `asset.delete`, `user.read`.
+  See [Security](#8-security-what-lut-studio-can-see) for why each one is needed.
 
 ## 2. Install
 
@@ -111,7 +112,56 @@ Back up the `data/` folder. It contains `state.db` (history, favourite, settings
 * **"Immich unreachable"** → check `IMMICH_URL` from inside the container:
   `docker exec immich-lut-studio python -c "import os,requests;print(requests.get(os.environ['IMMICH_URL']+'/api/server/ping').text)"`
 * **401/403 errors in the log** → the API key is missing a permission (see step 1).
+* **"Permission denied" on `/data` in the log** → the container runs without Linux capabilities
+  (see Security), so `data/` must belong to root, as Docker creates it:
+  `sudo chown -R root:root data && ./update.sh`
+* **"not in a LUT Studio input album" (403)** → the picture was removed from the input album
+  (or was never in it). Put it into "To Be Processed (Manual)" and reload the page.
 * **Logs:** `docker logs -f immich-lut-studio`
+
+## 8. Security: what LUT Studio can see
+
+**LUT Studio only works with pictures in its two input albums** ("To Be Processed (Auto)" and
+"To Be Processed (Manual)") and with the JPEGs it uploaded itself (for Undo).
+
+* **Every picture access is checked.** Thumbnails, previews, the compare grid, processing and
+  downloads of originals are refused (HTTP 403, logged as a warning) for any picture that is not
+  currently in an input album. Manual processing only accepts pictures from the manual album,
+  automatic processing only from the auto album, and the album membership is checked again with
+  Immich right before each picture is downloaded.
+* **Undo only deletes LUT Studio's own uploads** (Immich `deviceId` = `immich-lut-studio`), and
+  only those recorded in its history. Deleted JPEGs go to the Immich trash.
+* **No copies are kept:** the downloaded original is removed from `data/cache/` as soon as the
+  picture is processed, and the whole cache is emptied at every start.
+* **No access to your files:** the container's only folder is `./data`. It never mounts the
+  Immich library, upload folder or database. Its system files are read-only, it runs without
+  Linux capabilities and cannot gain privileges.
+* **Originals are never changed or deleted.** The key needs `asset.delete` only for Undo.
+
+**The limit you should know about:** Immich API keys can be limited to *kinds* of actions
+(permissions), but not to albums. A key with `asset.read`, `asset.view` and `asset.download`
+can technically read every photo of the account that created it (and photos shared with that
+account). The album restriction above is enforced by LUT Studio's code, not by Immich. So keep
+the key secret: it lives only in `.env` on the VM, is never shown in the web page and never
+sent anywhere except to your Immich server.
+
+**What each permission is for**
+
+| Permission | Used for |
+|---|---|
+| `user.read` | Connection check, and finding the key owner's email for the login check |
+| `album.read` | Finding the input albums and listing their pictures |
+| `album.create` | Creating the input albums and the per-day result albums |
+| `albumAsset.create` | Adding results to the day album; putting a picture back into the manual album on Undo |
+| `albumAsset.delete` | Taking a processed picture out of its input album |
+| `asset.read` | Picture details (date, file name) and searching album contents |
+| `asset.view` | Thumbnails in the Manual page |
+| `asset.download` | Downloading the original (RAW/HEIC/JPEG) to develop it |
+| `asset.upload` | Uploading the finished JPEG |
+| `asset.delete` | Undo (moves LUT Studio's own JPEG to the Immich trash) |
+
+Everything else (sharing, people, faces, admin, server settings, other users, libraries,
+deleting albums, changing pictures) is not needed: leave it unticked.
 
 ## Roadmap
 
