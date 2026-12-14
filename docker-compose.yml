@@ -1,0 +1,23 @@
+services:
+  lut-studio:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    image: immich-lut-studio:${APP_VERSION:-dev}
+    container_name: immich-lut-studio
+    env_file: .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    # Optional: if Immich runs in Docker on the same VM, uncomment these lines
+    # (and the block at the bottom) and use IMMICH_URL=http://immich_server:2283
+    # networks:
+    #   - immich
+
+# networks:
+#   immich:
+#     external: true
+#     name: immich_default
