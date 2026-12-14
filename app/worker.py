@@ -1,0 +1,252 @@
+"""Background worker: one job at a time, plus the album watcher."""
+import os
+import queue
+import tempfile
+import threading
+import time
+import traceback
+import uuid
+from collections import OrderedDict
+from datetime import datetime
+
+from . import config, db, luts, processing
+from .immich import client
+
+_jobs = OrderedDict()
+_jobs_lock = threading.Lock()
+_queue = queue.Queue()
+_state = {"busy": False, "last_auto_run": None, "next_auto_run": None}
+
+
+# ---------------- helpers ----------------
+def _is_image(asset):
+    return asset.get("type", "IMAGE") == "IMAGE"
+
+
+def _taken_date(asset):
+    for value in (
+        asset.get("localDateTime"),
+        (asset.get("exifInfo") or {}).get("dateTimeOriginal"),
+        asset.get("fileCreatedAt"),
+    ):
+        if value:
+            try:
+                return datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+    return datetime.now()
+
+
+def album_name_for(asset):
+    return f"{config.FINISHED_ALBUM_PREFIX}{_taken_date(asset).strftime('%Y-%m-%d')}"
+
+
+def _cache_path(asset_id):
+    return os.path.join(config.CACHE_DIR, asset_id)
+
+
+def fetch_original(asset_id):
+    """Download the original once and keep a small on-disk cache."""
+    path = _cache_path(asset_id)
+    if not os.path.exists(path):
+        client.download_original(asset_id, path)
+        files = sorted(
+            (os.path.join(config.CACHE_DIR, f) for f in os.listdir(config.CACHE_DIR)
+             if not f.endswith(".part")),
+            key=os.path.getmtime,
+        )
+        for old in files[:-config.CACHE_MAX_FILES]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    else:
+        os.utime(path)
+    return path
+
+
+# ---------------- preview cache ----------------
+_previews = OrderedDict()
+_preview_lock = threading.Lock()
+PREVIEW_SIDE = 1600
+
+
+def preview_base(asset_id):
+    with _preview_lock:
+        if asset_id in _previews:
+            _previews.move_to_end(asset_id)
+            return _previews[asset_id]
+    lin = processing.decode(fetch_original(asset_id), half_size=True)
+    lin = processing.resize_linear(lin, PREVIEW_SIDE)
+    with _preview_lock:
+        _previews[asset_id] = lin
+        while len(_previews) > 12:
+            _previews.popitem(last=False)
+    return lin
+
+
+def render_preview(asset_id, lut_id, params, max_side, before=False):
+    lin = processing.resize_linear(preview_base(asset_id), max_side)
+    if before:
+        return processing.jpeg_bytes(processing.render(lin, None, None))
+    lut = luts.load(lut_id) if lut_id else None
+    return processing.jpeg_bytes(processing.render(lin, lut, params, seed=7))
+
+
+# ---------------- processing ----------------
+def process_asset(raw_id, lut_id, params, mode, source_album_id):
+    if db.is_processed(raw_id):
+        db.log(f"Skipped {raw_id}: already processed (undo it first to redo)", "info")
+        return "skipped"
+    asset = client.asset(raw_id)
+    if not _is_image(asset):
+        db.log(f"Skipped {asset.get('originalFileName')}: not a photo", "info")
+        return "skipped"
+    name = asset.get("originalFileName") or f"{raw_id}.jpg"
+    lut = luts.load(lut_id) if lut_id else None
+    params = processing.clean_params(params)
+
+    src = fetch_original(raw_id)
+    lin = processing.decode(src)
+    rgb8 = processing.render(lin, lut, params, seed=hash(raw_id) & 0xFFFFFFFF)
+    del lin
+
+    out_name = processing.output_name(name)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, out_name)
+        processing.save_jpeg(rgb8, out)
+        del rgb8
+        try:
+            processing.copy_metadata(src, out)
+        except Exception as e:  # keep going, the picture itself is fine
+            db.log(f"Metadata copy failed for {name}: {e}", "warning")
+        created = asset.get("fileCreatedAt") or datetime.now().isoformat()
+        new_id = client.upload(out, out_name, created)
+
+    album = album_name_for(asset)
+    album_id = client.ensure_album(album)
+    client.add_to_album(album_id, [new_id])
+    if source_album_id:
+        client.remove_from_album(source_album_id, [raw_id])
+    db.add_processed(raw_id, new_id, album_id, album, lut_id, mode, params, out_name)
+    lut_name = os.path.splitext(lut_id.split(":", 1)[1])[0] if lut_id else "no LUT"
+    db.log(f"{mode.capitalize()}: {name} -> {out_name} with '{lut_name}' in album '{album}'")
+    return "done"
+
+
+def auto_pass():
+    if not db.get_setting("auto_enabled", True):
+        return
+    fav = db.get_setting("favorite_lut")
+    album_id = client.ensure_album(config.AUTO_ALBUM)
+    assets = [a for a in client.album_assets(album_id) if _is_image(a)]
+    done = db.processed_ids()
+    todo = [a for a in assets if a["id"] not in done]
+    # Already processed pictures just get taken out of the album.
+    leftovers = [a["id"] for a in assets if a["id"] in done]
+    if leftovers:
+        client.remove_from_album(album_id, leftovers)
+    if not todo:
+        return
+    if not fav:
+        db.log(f"{len(todo)} picture(s) waiting in '{config.AUTO_ALBUM}', "
+               "but no favourite LUT is set. Star one on the LUTs page.", "warning")
+        return
+    db.log(f"Auto run: {len(todo)} new picture(s) in '{config.AUTO_ALBUM}'")
+    for a in todo:
+        try:
+            # Automatic runs use the LUT only (no sliders), for now.
+            process_asset(a["id"], fav, {}, "auto", album_id)
+        except Exception as e:
+            db.log(f"Auto: failed on {a.get('originalFileName', a['id'])}: {e}", "error")
+
+
+def undo(raw_id):
+    row = db.get_processed(raw_id)
+    if not row:
+        raise ValueError("Nothing to undo for this picture")
+    try:
+        client.delete_assets([row["output_id"]])
+    except Exception as e:
+        db.log(f"Undo: could not delete output in Immich ({e}); removing the record anyway", "warning")
+    db.delete_processed(raw_id)
+    # Put the original back into the manual album so it can be redone.
+    try:
+        client.add_to_album(client.ensure_album(config.MANUAL_ALBUM), [raw_id])
+    except Exception as e:
+        db.log(f"Undo: could not re-add original to manual album: {e}", "warning")
+    db.log(f"Undo: removed {row['filename']} (moved to Immich trash). "
+           f"Original is back in '{config.MANUAL_ALBUM}'.")
+
+
+# ---------------- job queue ----------------
+def _new_job(kind, total, label):
+    job = {"id": uuid.uuid4().hex[:8], "kind": kind, "label": label, "status": "queued",
+           "done": 0, "total": total, "errors": 0, "created": db.now()}
+    with _jobs_lock:
+        _jobs[job["id"]] = job
+        while len(_jobs) > 50:
+            _jobs.popitem(last=False)
+    return job
+
+
+def submit_manual(asset_ids, lut_id, params):
+    job = _new_job("manual", len(asset_ids), f"{len(asset_ids)} picture(s)")
+    _queue.put((job, lambda: _run_manual(job, asset_ids, lut_id, params)))
+    return job
+
+
+def submit_auto():
+    job = _new_job("auto", 0, "Auto album check")
+    _queue.put((job, auto_pass))
+    return job
+
+
+def _run_manual(job, asset_ids, lut_id, params):
+    album_id = client.ensure_album(config.MANUAL_ALBUM)
+    for raw_id in asset_ids:
+        try:
+            process_asset(raw_id, lut_id, params, "manual", album_id)
+        except Exception as e:
+            job["errors"] += 1
+            db.log(f"Manual: failed on {raw_id}: {e}", "error")
+        job["done"] += 1
+
+
+def jobs():
+    with _jobs_lock:
+        return list(reversed(_jobs.values()))
+
+
+def state():
+    return dict(_state, queue=_queue.qsize())
+
+
+def _worker_loop():
+    while True:
+        job, fn = _queue.get()
+        _state["busy"] = True
+        job["status"] = "running"
+        try:
+            fn()
+            job["status"] = "finished" if not job["errors"] else "finished with errors"
+        except Exception as e:
+            job["status"] = "failed"
+            db.log(f"Job failed: {e}", "error")
+            traceback.print_exc()
+        finally:
+            _state["busy"] = False
+
+
+def _watch_loop():
+    time.sleep(5)
+    while True:
+        _state["last_auto_run"] = db.now()
+        submit_auto()
+        _state["next_auto_run"] = time.time() + config.POLL_SECONDS
+        time.sleep(config.POLL_SECONDS)
+
+
+def start():
+    threading.Thread(target=_worker_loop, daemon=True, name="worker").start()
+    threading.Thread(target=_watch_loop, daemon=True, name="watcher").start()

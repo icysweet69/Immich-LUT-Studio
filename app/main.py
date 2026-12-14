@@ -1,0 +1,321 @@
+"""Web interface + API."""
+import hmac
+import ipaddress
+import os
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from pydantic import BaseModel
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import __version__, config, db, luts, worker
+from .immich import UUID_RE, client
+
+STATIC = os.path.join(os.path.dirname(__file__), "static")
+NETWORKS = [ipaddress.ip_network(n, strict=False) for n in config.ALLOWED_NETWORKS]
+
+app = FastAPI(title="Immich LUT Studio", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def _allowed_ip(host):
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host in ("testclient", "localhost")
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in net for net in NETWORKS)
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    host = request.client.host if request.client else ""
+    if not _allowed_ip(host):
+        return Response("Only reachable from the home network.", status_code=403)
+    path = request.url.path
+    if path in ("/login", "/static/style.css") or request.session.get("ok"):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Not logged in"}, status_code=401)
+    return RedirectResponse("/login", status_code=303)
+
+
+# Added after the guard, so it runs first (outer middleware).
+app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET,
+                   max_age=60 * 60 * 24 * 30, same_site="strict", https_only=False)
+
+
+@app.on_event("startup")
+def startup():
+    db.init()
+    db.log(f"LUT Studio v{__version__} starting (login mode: {config.AUTH_MODE})")
+    if config.AUTH_MODE == "local" and not config.APP_PASSWORD:
+        db.log("APP_PASSWORD is not set: nobody can log in until you set it.", "error")
+    if not config.IMMICH_API_KEY:
+        db.log("IMMICH_API_KEY is not set.", "error")
+    try:
+        client.ping()
+        client.ensure_album(config.AUTO_ALBUM)
+        client.ensure_album(config.MANUAL_ALBUM)
+        db.log(f"Connected to Immich. Watching '{config.AUTO_ALBUM}' every {config.POLL_SECONDS}s.")
+    except Exception as e:
+        db.log(f"Cannot reach Immich yet: {e}", "error")
+    if not db.get_setting("favorite_lut"):
+        ids = [l["id"] for l in luts.list_luts()]
+        default = "builtin:Disposable Flash.cube"
+        if ids:
+            db.set_setting("favorite_lut", default if default in ids else ids[0])
+    worker.start()
+
+
+# ---------------- login ----------------
+LOGIN_HTML = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUT Studio · Login</title><link rel="stylesheet" href="/static/style.css"></head>
+<body class="login"><form method="post" action="/login" class="card">
+<h1>LUT Studio</h1><p class="muted" style="margin:0">{hint}</p>{error}
+<input type="text" name="username" placeholder="{user_label}" autocomplete="username" autofocus required>
+<input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+<button type="submit">Log in</button>
+<p class="muted" style="margin:0;font-size:12px">v{version}</p></form></body></html>"""
+
+_failed = {}  # ip -> (count, first_ts): simple brute-force brake
+
+
+def _login_html(error=""):
+    immich = config.AUTH_MODE == "immich"
+    return LOGIN_HTML.format(
+        hint="Log in with your Immich account" if immich else "Log in",
+        user_label="Immich email" if immich else "Username",
+        error=f'<p class="err">{error}</p>' if error else "",
+        version=__version__,
+    )
+
+
+def _check_credentials(username, password):
+    if config.AUTH_MODE == "immich":
+        email = client.login_check(username, password)
+        if not email:
+            return None
+        allowed = config.ALLOWED_EMAILS or [_owner_email()]
+        return email if email.lower() in [a.lower() for a in allowed if a] else None
+    ok_user = hmac.compare_digest(username, config.APP_USERNAME)
+    ok_pw = bool(config.APP_PASSWORD) and hmac.compare_digest(password, config.APP_PASSWORD)
+    return username if ok_user and ok_pw else None
+
+
+def _owner_email():
+    try:
+        return client.ping().get("email")
+    except Exception:
+        return None
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return _login_html()
+
+
+@app.post("/login")
+def login(request: Request, username: str = Form(...), password: str = Form(...)):
+    import time
+    ip = request.client.host if request.client else "?"
+    count, first = _failed.get(ip, (0, time.time()))
+    if time.time() - first > 900:
+        count, first = 0, time.time()
+    if count >= 10:
+        return HTMLResponse(_login_html("Too many attempts. Try again in 15 minutes."), status_code=429)
+    user = _check_credentials(username.strip(), password)
+    if user:
+        _failed.pop(ip, None)
+        request.session["ok"] = True
+        request.session["user"] = user
+        db.log(f"Login: {user}")
+        return RedirectResponse("/", status_code=303)
+    _failed[ip] = (count + 1, first)
+    return HTMLResponse(_login_html("Wrong login or not allowed"), status_code=401)
+
+
+@app.get("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(STATIC, "index.html"))
+
+
+@app.get("/static/{name}")
+def static(name: str):
+    path = os.path.join(STATIC, os.path.basename(name))
+    if not os.path.isfile(path):
+        raise HTTPException(404)
+    return FileResponse(path)
+
+
+# ---------------- API ----------------
+def _check_id(asset_id):
+    if not UUID_RE.match(asset_id):
+        raise HTTPException(400, "Bad asset id")
+
+
+@app.get("/api/status")
+def status():
+    try:
+        client.ping()
+        ok = True
+    except Exception:
+        ok = False
+    return {
+        "version": __version__,
+        "immich_ok": ok,
+        "auto_enabled": db.get_setting("auto_enabled", True),
+        "favorite_lut": db.get_setting("favorite_lut"),
+        "auto_album": config.AUTO_ALBUM,
+        "manual_album": config.MANUAL_ALBUM,
+        "poll_seconds": config.POLL_SECONDS,
+        **worker.state(),
+    }
+
+
+class Toggle(BaseModel):
+    enabled: bool
+
+
+@app.post("/api/auto/toggle")
+def auto_toggle(body: Toggle):
+    db.set_setting("auto_enabled", body.enabled)
+    db.log(f"Automatic processing {'enabled' if body.enabled else 'paused'}")
+    return {"ok": True}
+
+
+@app.post("/api/auto/run")
+def auto_run():
+    return worker.submit_auto()
+
+
+@app.get("/api/album/{which}")
+def album(which: str):
+    if which not in ("auto", "manual"):
+        raise HTTPException(404)
+    name = config.AUTO_ALBUM if which == "auto" else config.MANUAL_ALBUM
+    try:
+        assets = client.album_assets(client.ensure_album(name))
+    except Exception as e:
+        raise HTTPException(502, f"Immich: {e}")
+    done = db.processed_ids()
+    return [{
+        "id": a["id"],
+        "name": a.get("originalFileName"),
+        "date": (a.get("localDateTime") or a.get("fileCreatedAt") or "")[:10],
+        "processed": a["id"] in done,
+    } for a in assets if a.get("type", "IMAGE") == "IMAGE"]
+
+
+@app.get("/api/thumb/{asset_id}")
+def thumb(asset_id: str, size: str = "thumbnail"):
+    _check_id(asset_id)
+    try:
+        data, ctype = client.thumbnail(asset_id, "preview" if size == "preview" else "thumbnail")
+    except Exception:
+        raise HTTPException(404)
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/preview/{asset_id}")
+def preview(asset_id: str, lut: str = "", exposure: float = 0, temp: float = 0, tint: float = 0,
+            grain: float = 0, vignette: float = 0, size: int = 1200, before: bool = False):
+    _check_id(asset_id)
+    size = max(200, min(1600, size))
+    params = {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette}
+    try:
+        data = worker.render_preview(asset_id, lut or None, params, size, before)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Preview failed: {e}")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+class ProcessBody(BaseModel):
+    asset_ids: list[str]
+    lut: str | None = None
+    params: dict = {}
+
+
+@app.post("/api/process")
+def process(body: ProcessBody):
+    for a in body.asset_ids:
+        _check_id(a)
+    if not body.asset_ids:
+        raise HTTPException(400, "No pictures selected")
+    return worker.submit_manual(body.asset_ids, body.lut, body.params)
+
+
+@app.get("/api/jobs")
+def jobs():
+    return worker.jobs()
+
+
+@app.get("/api/history")
+def history():
+    return db.history()
+
+
+@app.post("/api/undo/{raw_id}")
+def undo(raw_id: str):
+    _check_id(raw_id)
+    try:
+        worker.undo(raw_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    return {"ok": True}
+
+
+@app.get("/api/log")
+def log():
+    return db.recent_log()
+
+
+@app.get("/api/luts")
+def lut_list():
+    return luts.list_luts()
+
+
+class Fav(BaseModel):
+    id: str
+
+
+@app.post("/api/luts/favorite")
+def lut_favorite(body: Fav):
+    try:
+        luts.load(body.id)
+    except Exception:
+        raise HTTPException(404, "Unknown LUT")
+    db.set_setting("favorite_lut", body.id)
+    db.log(f"Favourite LUT is now '{body.id.split(':', 1)[1]}'")
+    return {"ok": True}
+
+
+@app.post("/api/luts/upload")
+async def lut_upload(file: UploadFile = File(...)):
+    data = await file.read()
+    if len(data) > 50 * 1024 * 1024:
+        raise HTTPException(413, "File too large")
+    try:
+        lut_id = luts.save_upload(file.filename, data)
+    except Exception as e:
+        raise HTTPException(400, f"Not a valid LUT: {e}")
+    db.log(f"Uploaded LUT '{lut_id.split(':', 1)[1]}'")
+    return {"id": lut_id}
+
+
+@app.delete("/api/luts/{lut_id:path}")
+def lut_delete(lut_id: str):
+    try:
+        luts.delete_user(lut_id)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}

@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUT Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>LUT Studio <span class="muted" id="version" style="font-size:12px"></span></h1>
+  <nav>
+    <button data-tab="manual" class="active">Manual</button>
+    <button data-tab="compare">Compare</button>
+    <button data-tab="luts">LUTs</button>
+    <button data-tab="history">History</button>
+    <button data-tab="activity">Activity</button>
+  </nav>
+  <span id="statusline"></span>
+  <a href="/logout" class="muted" style="font-size:13px">Log out</a>
+</header>
+
+<main>
+  <!-- MANUAL -->
+  <section id="manual" class="active">
+    <div class="row">
+      <h2 style="margin:0">Album: <span id="manualName"></span></h2>
+      <button class="ghost" id="reloadManual">Reload</button>
+      <button class="ghost" id="selectAll">Select all</button>
+      <button id="processSelected" disabled>Process selected with current settings</button>
+    </div>
+    <p class="muted" id="manualEmpty" style="display:none">The manual album is empty. Add pictures to it in Immich.</p>
+    <div class="grid" id="manualGrid"></div>
+
+    <div class="editor" id="editor" style="display:none">
+      <div>
+        <div class="compare" id="compareBox">
+          <img id="afterImg" alt="after">
+          <img id="beforeImg" class="before" alt="before">
+          <div class="bar" id="bar"></div>
+          <span class="label l">Before</span><span class="label r">After</span>
+          <span class="spinner" id="spin">Rendering…</span>
+        </div>
+        <input type="range" id="split" min="0" max="100" value="50" style="width:100%;accent-color:var(--accent)">
+        <p class="muted" id="editName"></p>
+      </div>
+      <div class="panel">
+        <label class="muted" style="font-size:13px">LUT</label>
+        <div class="row" style="margin:6px 0 0">
+          <select id="lutSelect" style="flex:1"></select>
+          <button class="star" id="favBtn" title="Use for automatic processing">★</button>
+        </div>
+        <div id="sliders"></div>
+        <div class="row">
+          <button id="processOne">Process this picture</button>
+          <button class="ghost" id="resetSliders">Reset</button>
+        </div>
+        <p class="muted" style="font-size:12px">The finished JPEG goes into an album named after the day it was taken.
+          The RAW stays in your library and leaves the manual album.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMPARE -->
+  <section id="compare">
+    <div class="row">
+      <h2 style="margin:0">Compare LUTs</h2>
+      <span class="muted">Uses the selected pictures from the manual album (or the first 4).</span>
+      <button id="runCompare">Render grid</button>
+    </div>
+    <div class="cmp" id="cmpOut"></div>
+  </section>
+
+  <!-- LUTS -->
+  <section id="luts">
+    <div class="row">
+      <h2 style="margin:0">LUTs</h2>
+      <label class="btn">Upload .cube / HaldCLUT .png
+        <input type="file" id="lutFile" accept=".cube,.png" hidden></label>
+      <span class="muted" id="lutMsg"></span>
+    </div>
+    <p class="muted">The starred LUT is used for the automatic album.</p>
+    <table><thead><tr><th></th><th>Name</th><th>Source</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="history">
+    <h2>Processed pictures</h2>
+    <table><thead><tr><th>Output</th><th>Album</th><th>LUT</th><th>Mode</th><th>When</th><th></th></tr></thead>
+      <tbody id="histTable"></tbody></table>
+  </section>
+
+  <!-- ACTIVITY -->
+  <section id="activity">
+    <div class="panel" style="margin-bottom:16px">
+      <div class="row">
+        <span id="immichState"></span>
+        <label><input type="checkbox" id="autoToggle"> Automatic processing of <b id="autoName"></b></label>
+        <button class="ghost" id="runAuto">Check auto album now</button>
+      </div>
+      <div class="muted" id="favLine"></div>
+      <div id="jobsBox" style="margin-top:10px"></div>
+    </div>
+    <div class="log"><h2>Log</h2><ul id="logList"></ul></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, opts);
+  if (r.status === 401) { location.href = '/login'; return; }
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} throw new Error(m); }
+  return r.headers.get('content-type')?.includes('json') ? r.json() : r;
+};
+const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const lutName = id => id ? id.split(':').slice(1).join(':').replace(/\.(cube|png)$/i, '') : '—';
+
+const SLIDERS = [
+  ['exposure', 'Exposure (EV)', -2, 2, 0.1],
+  ['temp', 'Temperature (cool ↔ warm)', -100, 100, 1],
+  ['tint', 'Tint (green ↔ magenta)', -100, 100, 1],
+  ['grain', 'Grain', 0, 100, 1],
+  ['vignette', 'Vignette', 0, 100, 1],
+];
+let state = {luts: [], favorite: null, assets: [], selected: new Set(), current: null,
+             params: Object.fromEntries(SLIDERS.map(s => [s[0], 0]))};
+
+// ---------- tabs ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
+  ({luts: loadLuts, history: loadHistory, activity: loadActivity})[b.dataset.tab]?.();
+});
+
+// ---------- status ----------
+async function loadStatus() {
+  const s = await api('/api/status');
+  $('#version').textContent = 'v' + s.version;
+  $('#manualName').textContent = s.manual_album;
+  $('#autoName').textContent = s.auto_album;
+  $('#autoToggle').checked = s.auto_enabled;
+  state.favorite = s.favorite_lut;
+  $('#statusline').innerHTML = `<span class="dot" style="background:${s.immich_ok ? 'var(--good)' : 'var(--bad)'}"></span>`
+    + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy ? ' · working…' : '');
+  $('#immichState').innerHTML = $('#statusline').innerHTML;
+  $('#favLine').textContent = `Favourite LUT (used automatically): ${lutName(s.favorite_lut)} · checks every ${Math.round(s.poll_seconds/60)} min`;
+  return s;
+}
+
+// ---------- LUTs ----------
+async function loadLuts() {
+  state.luts = await api('/api/luts');
+  state.favorite = (state.luts.find(l => l.favorite) || {}).id || null;
+  const sel = $('#lutSelect'), keep = sel.value;
+  sel.innerHTML = '<option value="">(no LUT)</option>' + state.luts.map(l =>
+    `<option value="${esc(l.id)}">${esc(l.name)}${l.favorite ? ' ★' : ''}${l.source === 'user' ? ' (yours)' : ''}</option>`).join('');
+  sel.value = keep && state.luts.some(l => l.id === keep) ? keep : (state.favorite || '');
+  updateFavBtn();
+  $('#lutTable').innerHTML = state.luts.map(l => `<tr>
+    <td><button class="star ${l.favorite ? 'on' : ''}" data-fav="${esc(l.id)}">★</button></td>
+    <td>${esc(l.name)}</td><td class="muted">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</td>
+    <td>${l.source === 'user' ? `<button class="ghost" data-del="${esc(l.id)}">Delete</button>` : ''}</td></tr>`).join('');
+  document.querySelectorAll('[data-fav]').forEach(b => b.onclick = () => setFav(b.dataset.fav));
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Delete this LUT?')) return;
+    await api('/api/luts/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'}); loadLuts();
+  });
+}
+async function setFav(id) { await post('/api/luts/favorite', {id}); await loadLuts(); loadStatus(); }
+function updateFavBtn() { const v = $('#lutSelect').value; $('#favBtn').classList.toggle('on', !!v && v === state.favorite); }
+$('#favBtn').onclick = () => { const v = $('#lutSelect').value; if (v) setFav(v); };
+$('#lutFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  try { await api('/api/luts/upload', {method: 'POST', body: fd}); $('#lutMsg').textContent = 'Uploaded ' + f.name; }
+  catch (err) { $('#lutMsg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  e.target.value = ''; loadLuts();
+};
+
+// ---------- manual album ----------
+async function loadManual() {
+  try { state.assets = await api('/api/album/manual'); }
+  catch (e) { $('#manualGrid').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  state.selected = new Set([...state.selected].filter(id => state.assets.some(a => a.id === id)));
+  $('#manualEmpty').style.display = state.assets.length ? 'none' : 'block';
+  $('#manualGrid').innerHTML = state.assets.map(a => `
+    <div class="tile ${state.selected.has(a.id) ? 'sel' : ''}" data-id="${a.id}">
+      <input type="checkbox" ${state.selected.has(a.id) ? 'checked' : ''} ${a.processed ? 'disabled' : ''}>
+      ${a.processed ? '<span class="badge">done</span>' : ''}
+      <img loading="lazy" src="/api/thumb/${a.id}" alt="">
+      <div class="cap">${esc(a.name)} · ${esc(a.date)}</div></div>`).join('');
+  document.querySelectorAll('#manualGrid .tile').forEach(t => {
+    const id = t.dataset.id, cb = t.querySelector('input');
+    cb.onclick = e => { e.stopPropagation(); cb.checked ? state.selected.add(id) : state.selected.delete(id);
+      t.classList.toggle('sel', cb.checked); updateProcessBtn(); };
+    t.onclick = () => openEditor(id);
+  });
+  updateProcessBtn();
+}
+function updateProcessBtn() {
+  $('#processSelected').disabled = !state.selected.size;
+  $('#processSelected').textContent = `Process selected (${state.selected.size}) with current settings`;
+}
+$('#reloadManual').onclick = loadManual;
+$('#selectAll').onclick = () => { state.assets.filter(a => !a.processed).forEach(a => state.selected.add(a.id)); loadManual(); };
+
+// ---------- editor ----------
+$('#sliders').innerHTML = SLIDERS.map(([k, label, min, max, step]) => `
+  <div class="slider"><label><span>${label}</span><span id="v_${k}">0</span></label>
+  <input type="range" id="s_${k}" min="${min}" max="${max}" step="${step}" value="0"></div>`).join('');
+SLIDERS.forEach(([k]) => $('#s_' + k).oninput = e => {
+  state.params[k] = parseFloat(e.target.value); $('#v_' + k).textContent = e.target.value; schedulePreview();
+});
+$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => { state.params[k] = 0; $('#s_' + k).value = 0; $('#v_' + k).textContent = 0; }); schedulePreview(); };
+$('#lutSelect').onchange = () => { updateFavBtn(); schedulePreview(); };
+
+function previewUrl(id, size, lut, before) {
+  const q = new URLSearchParams({size, lut: lut || '', before: before ? 1 : 0, ...state.params});
+  return `/api/preview/${id}?${q}`;
+}
+function openEditor(id) {
+  const a = state.assets.find(x => x.id === id); state.current = id;
+  $('#editor').style.display = 'grid';
+  $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
+  $('#processOne').disabled = a.processed;
+  $('#beforeImg').src = previewUrl(id, 1200, '', true);
+  schedulePreview(0);
+  $('#editor').scrollIntoView({behavior: 'smooth'});
+}
+let tmr;
+function schedulePreview(delay = 350) {
+  clearTimeout(tmr);
+  tmr = setTimeout(() => {
+    if (!state.current) return;
+    $('#spin').style.display = 'block';
+    const img = new Image();
+    img.onload = () => { $('#afterImg').src = img.src; $('#spin').style.display = 'none'; };
+    img.onerror = () => { $('#spin').textContent = 'Preview failed'; };
+    img.src = previewUrl(state.current, 1200, $('#lutSelect').value, false);
+  }, delay);
+}
+function setSplit() {
+  const v = $('#split').value;
+  $('#beforeImg').style.clipPath = `inset(0 ${100 - v}% 0 0)`;
+  $('#bar').style.left = v + '%';
+}
+$('#split').oninput = setSplit; setSplit();
+
+async function startProcess(ids) {
+  const job = await post('/api/process', {asset_ids: ids, lut: $('#lutSelect').value || null, params: state.params});
+  alert(`Started: ${job.label}. Follow progress on the Activity tab.`);
+  state.selected.clear(); setTimeout(loadManual, 1500);
+}
+$('#processOne').onclick = () => state.current && startProcess([state.current]);
+$('#processSelected').onclick = () => startProcess([...state.selected]);
+
+// ---------- compare grid ----------
+$('#runCompare').onclick = async () => {
+  if (!state.assets.length) await loadManual();
+  const ids = state.selected.size ? [...state.selected].slice(0, 6) : state.assets.slice(0, 4).map(a => a.id);
+  if (!ids.length) { $('#cmpOut').innerHTML = '<p class="muted">No pictures in the manual album.</p>'; return; }
+  const rows = [{id: '', name: 'Original (neutral)'}, ...state.luts];
+  $('#cmpOut').innerHTML = `<table>${rows.map(l => `<tr>
+    <td style="min-width:150px">${esc(l.name)}${l.id ? ` <button class="star ${l.id === state.favorite ? 'on' : ''}" data-cfav="${esc(l.id)}">★</button>` : ''}</td>
+    ${ids.map(id => `<td><img loading="lazy" src="${previewUrl(id, 440, l.id, !l.id)}"></td>`).join('')}</tr>`).join('')}</table>`;
+  document.querySelectorAll('[data-cfav]').forEach(b => b.onclick = async () => { await setFav(b.dataset.cfav); $('#runCompare').click(); });
+};
+
+// ---------- history ----------
+async function loadHistory() {
+  const rows = await api('/api/history');
+  $('#histTable').innerHTML = rows.length ? rows.map(r => `<tr>
+    <td>${esc(r.filename)}</td><td>${esc(r.album_name)}</td><td>${esc(lutName(r.lut))}</td>
+    <td class="muted">${esc(r.mode)}</td><td class="muted">${esc((r.created_at || '').replace('T', ' ').slice(0, 16))}</td>
+    <td><button class="ghost" data-undo="${r.raw_id}">Undo</button></td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted">Nothing processed yet.</td></tr>';
+  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
+    if (!confirm('Move the processed JPEG to the Immich trash and put the original back into the manual album?')) return;
+    await post('/api/undo/' + b.dataset.undo); loadHistory(); loadManual();
+  });
+}
+
+// ---------- activity ----------
+async function loadActivity() {
+  await loadStatus();
+  const [jobs, log] = await Promise.all([api('/api/jobs'), api('/api/log')]);
+  $('#jobsBox').innerHTML = jobs.slice(0, 5).map(j =>
+    `<div class="muted" style="font-size:13px">${esc(j.created.slice(11, 16))} · ${esc(j.label)} · ${esc(j.status)}${j.total ? ` (${j.done}/${j.total})` : ''}</div>`).join('');
+  $('#logList').innerHTML = log.map(l =>
+    `<li class="${l.level}"><span class="muted">${esc(l.ts.replace('T', ' ').slice(0, 19))}</span> ${esc(l.message)}</li>`).join('');
+}
+$('#autoToggle').onchange = e => post('/api/auto/toggle', {enabled: e.target.checked}).then(loadActivity);
+$('#runAuto').onclick = () => post('/api/auto/run').then(loadActivity);
+setInterval(() => { if ($('#activity').classList.contains('active')) loadActivity(); else loadStatus(); }, 6000);
+
+// ---------- start ----------
+(async () => { await loadStatus(); await loadLuts(); loadManual(); })();
+</script>
+</body>
+</html>
