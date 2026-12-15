@@ -2,6 +2,21 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.2.1] - 2026-12-15
+
+### Changed
+- Polished interface with a warm film look: new colour palette, a faint film-grain texture, serif headings, a small logo, and consistent spacing, buttons and form fields everywhere. The login page got the same look.
+- Tabs are now a segmented control on desktop and an underlined tab bar on phones. On a phone the header takes one line plus the tabs instead of three lines, and the connection status shrinks to a coloured dot.
+- Manual album: clearer page header, larger tick boxes, picture name and date on separate lines, processed pictures are dimmed with a "Done" badge, the picture open in the editor is highlighted, and the button now reads "Process 3 selected".
+- Editor: sliders show their value (amber when changed) and colour the track; double-click a slider to reset it. On desktop the settings panel stays in view while you scroll.
+- Buttons show a spinner while they work. "Started…" messages and errors now appear as a short message at the bottom of the page instead of a pop-up you have to click away. Deleting a LUT and Undo still ask for confirmation.
+- History turns into cards on a phone (no more sideways scrolling). Tables have headers, pills for mode/source and right-aligned actions.
+- Compare grid: the look names stay visible while scrolling sideways, all tiles have the same size (portrait photos no longer make rows tall), and the favourite row is highlighted.
+- Activity: switch for automatic processing, jobs with status pills and a progress bar, log lines marked by level (warnings amber, errors red).
+
+### Not changed
+- No features, routes, settings or security behaviour changed. The before/after preview still fits the window (0.1.3 fix kept).
+
 ## [0.2.0] - 2026-12-14
 
 ### Security
