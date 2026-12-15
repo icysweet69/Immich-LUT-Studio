@@ -89,6 +89,10 @@ Amber Night 800, Warm Mono 400. These are original looks made for this tool.
 * Automatic runs use the LUT only for now. The sliders are for manual runs.
 * Each picture is processed only once. Use **Undo** to redo it.
 * JPEGs and HEICs (e.g. from a phone) work too, but RAW gives the best results.
+* Double-click (double-tap) a slider to put it back to 0. The value next to each slider turns
+  amber when it is not 0.
+* Short messages ("Started…", errors) appear at the bottom of the page and fade away by themselves.
+* The page works on a phone too: the tabs sit in a row under the title and the History list turns into cards.
 
 ## 5. Updating to a new version
 

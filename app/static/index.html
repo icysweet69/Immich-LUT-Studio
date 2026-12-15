@@ -3,12 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1a1511">
 <title>LUT Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f3c27a'/%3E%3Cstop offset='.6' stop-color='%23e8954a'/%3E%3Cstop offset='1' stop-color='%23a8532a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%231d1208' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%231d1208'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <h1>LUT Studio <span class="muted" id="version" style="font-size:12px"></span></h1>
+  <h1 class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3c27a"/><stop offset=".6" stop-color="#e8954a"/><stop offset="1" stop-color="#a8532a"/></linearGradient></defs>
+      <rect width="32" height="32" rx="8" fill="url(#bg)"/><circle cx="16" cy="16" r="7" fill="none" stroke="#1d1208" stroke-width="2.5"/>
+      <circle cx="16" cy="16" r="2.5" fill="#1d1208"/></svg>
+    LUT Studio <span class="ver" id="version"></span></h1>
   <nav>
     <button data-tab="manual" class="active">Manual</button>
     <button data-tab="compare">Compare</button>
@@ -16,20 +23,28 @@
     <button data-tab="history">History</button>
     <button data-tab="activity">Activity</button>
   </nav>
-  <span id="statusline"></span>
-  <a href="/logout" class="muted" style="font-size:13px">Log out</a>
+  <div class="hdr-right">
+    <span id="statusline"></span>
+    <a href="/logout" class="logout">Log out</a>
+  </div>
 </header>
 
 <main>
   <!-- MANUAL -->
   <section id="manual" class="active">
-    <div class="row">
-      <h2 style="margin:0">Album: <span id="manualName"></span></h2>
-      <button class="ghost" id="reloadManual">Reload</button>
-      <button class="ghost" id="selectAll">Select all</button>
-      <button id="processSelected" disabled>Process selected with current settings</button>
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">Manual album</div>
+        <h2 id="manualName"></h2>
+        <p class="muted small">Tap a picture to preview it. Tick pictures to process several at once.</p>
+      </div>
+      <div class="actions">
+        <button class="ghost" id="reloadManual">Reload</button>
+        <button class="ghost" id="selectAll">Select all</button>
+        <button id="processSelected" disabled>Process selected</button>
+      </div>
     </div>
-    <p class="muted" id="manualEmpty" style="display:none">The manual album is empty. Add pictures to it in Immich.</p>
+    <div class="empty" id="manualEmpty" style="display:none"><b>The manual album is empty</b>Add pictures to it in Immich, then press Reload.</div>
     <div class="grid" id="manualGrid"></div>
 
     <div class="editor" id="editor" style="display:none">
@@ -41,21 +56,21 @@
           <span class="label l">Before</span><span class="label r">After</span>
           <span class="spinner" id="spin">Rendering…</span>
         </div>
-        <input type="range" id="split" min="0" max="100" value="50">
+        <input type="range" id="split" min="0" max="100" value="50" aria-label="Before / after split">
         <p class="muted" id="editName"></p>
       </div>
       <div class="panel">
-        <label class="muted" style="font-size:13px">LUT</label>
-        <div class="row" style="margin:6px 0 0">
-          <select id="lutSelect" style="flex:1"></select>
-          <button class="star" id="favBtn" title="Use for automatic processing">★</button>
+        <label class="field-label" for="lutSelect">Look</label>
+        <div class="lut-row">
+          <select id="lutSelect"></select>
+          <button class="star" id="favBtn" title="Use for automatic processing" aria-label="Make favourite">★</button>
         </div>
         <div id="sliders"></div>
-        <div class="row">
+        <div class="editor-actions">
           <button id="processOne">Process this picture</button>
           <button class="ghost" id="resetSliders">Reset</button>
         </div>
-        <p class="muted" style="font-size:12px">The finished JPEG goes into an album named after the day it was taken.
+        <p class="hint">The finished JPEG goes into an album named after the day it was taken.
           The RAW stays in your library and leaves the manual album.</p>
       </div>
     </div>
@@ -63,47 +78,65 @@
 
   <!-- COMPARE -->
   <section id="compare">
-    <div class="row">
-      <h2 style="margin:0">Compare LUTs</h2>
-      <span class="muted">Uses the selected pictures from the manual album (or the first 4).</span>
-      <button id="runCompare">Render grid</button>
+    <div class="sec-head">
+      <div>
+        <h2>Compare looks</h2>
+        <p class="muted small">Uses the selected pictures from the manual album (or the first 4). Star a row to make it the favourite.</p>
+      </div>
+      <div class="actions"><button id="runCompare">Render grid</button></div>
     </div>
     <div class="cmp" id="cmpOut"></div>
   </section>
 
   <!-- LUTS -->
   <section id="luts">
-    <div class="row">
-      <h2 style="margin:0">LUTs</h2>
-      <label class="btn">Upload .cube / HaldCLUT .png
-        <input type="file" id="lutFile" accept=".cube,.png" hidden></label>
-      <span class="muted" id="lutMsg"></span>
+    <div class="sec-head">
+      <div>
+        <h2>Looks (LUTs)</h2>
+        <p class="muted small">The starred look is used for the automatic album.</p>
+      </div>
+      <div class="actions">
+        <span class="muted small" id="lutMsg"></span>
+        <label class="btn">Upload .cube / HaldCLUT .png
+          <input type="file" id="lutFile" accept=".cube,.png" hidden></label>
+      </div>
     </div>
-    <p class="muted">The starred LUT is used for the automatic album.</p>
-    <table><thead><tr><th></th><th>Name</th><th>Source</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+    <div class="table-wrap">
+      <table><thead><tr><th></th><th>Name</th><th>Source</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+    </div>
   </section>
 
   <!-- HISTORY -->
   <section id="history">
-    <h2>Processed pictures</h2>
-    <table><thead><tr><th>Output</th><th>Album</th><th>LUT</th><th>Mode</th><th>When</th><th></th></tr></thead>
-      <tbody id="histTable"></tbody></table>
+    <div class="sec-head">
+      <div>
+        <h2>Processed pictures</h2>
+        <p class="muted small">Undo moves the JPEG to the Immich trash and puts the original back into the manual album.</p>
+      </div>
+    </div>
+    <div class="table-wrap" id="histWrap">
+      <table><thead><tr><th>Output</th><th>Album</th><th>Look</th><th>Mode</th><th>When</th><th></th></tr></thead>
+        <tbody id="histTable"></tbody></table>
+    </div>
   </section>
 
   <!-- ACTIVITY -->
   <section id="activity">
-    <div class="panel" style="margin-bottom:16px">
-      <div class="row">
+    <div class="sec-head"><div><h2>Activity</h2></div></div>
+    <div class="panel">
+      <div class="status-grid">
         <span id="immichState"></span>
-        <label><input type="checkbox" id="autoToggle"> Automatic processing of <b id="autoName"></b></label>
+        <label class="toggle-line grow"><input type="checkbox" class="switch" id="autoToggle">
+          <span>Automatic processing of <b id="autoName"></b></span></label>
         <button class="ghost" id="runAuto">Check auto album now</button>
       </div>
       <div class="muted" id="favLine"></div>
-      <div id="jobsBox" style="margin-top:10px"></div>
+      <div class="jobs" id="jobsBox"></div>
     </div>
-    <div class="log"><h2>Log</h2><ul id="logList"></ul></div>
+    <div class="log"><h3>Log</h3><ul id="logList"></ul></div>
   </section>
 </main>
+<div id="toasts" aria-live="polite"></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -117,6 +150,21 @@ const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type'
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const lutName = id => id ? id.split(':').slice(1).join(':').replace(/\.(cube|png)$/i, '') : '—';
 
+// Small non-blocking message at the bottom of the screen.
+function toast(msg, bad = false, ms = 4500) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, ms);
+}
+// Run an action with a spinner on its button; errors become a red toast.
+async function busy(btn, fn) {
+  if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+  try { return await fn(); }
+  catch (e) { toast(e.message || String(e), true); }
+  finally { if (btn) { btn.classList.remove('busy'); btn.disabled = false; } }
+}
+
 const SLIDERS = [
   ['exposure', 'Exposure (EV)', -2, 2, 0.1],
   ['temp', 'Temperature (cool ↔ warm)', -100, 100, 1],
@@ -126,6 +174,9 @@ const SLIDERS = [
 ];
 let state = {luts: [], favorite: null, assets: [], selected: new Set(), current: null,
              params: Object.fromEntries(SLIDERS.map(s => [s[0], 0]))};
+
+// Colour the slider track up to the handle.
+function paintRange(el) { el.style.setProperty('--fill', ((el.value - el.min) / (el.max - el.min) * 100) + '%'); }
 
 // ---------- tabs ----------
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -142,10 +193,12 @@ async function loadStatus() {
   $('#autoName').textContent = s.auto_album;
   $('#autoToggle').checked = s.auto_enabled;
   state.favorite = s.favorite_lut;
-  $('#statusline').innerHTML = `<span class="dot" style="background:${s.immich_ok ? 'var(--good)' : 'var(--bad)'}"></span>`
-    + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy ? ' · working…' : '');
-  $('#immichState').innerHTML = $('#statusline').innerHTML;
-  $('#favLine').textContent = `Favourite LUT (used automatically): ${lutName(s.favorite_lut)} · checks every ${Math.round(s.poll_seconds/60)} min`;
+  const html = `<span class="dot ${s.immich_ok ? 'ok' : 'down'}"></span><span class="txt">`
+    + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy ? ' · working…' : '') + '</span>';
+  $('#statusline').innerHTML = html;
+  $('#statusline').title = s.immich_ok ? 'Immich connected' : 'Immich unreachable';
+  $('#immichState').innerHTML = html;
+  $('#favLine').textContent = `Favourite look (used automatically): ${lutName(s.favorite_lut)} · checks every ${Math.round(s.poll_seconds/60)} min`;
   return s;
 }
 
@@ -158,23 +211,29 @@ async function loadLuts() {
     `<option value="${esc(l.id)}">${esc(l.name)}${l.favorite ? ' ★' : ''}${l.source === 'user' ? ' (yours)' : ''}</option>`).join('');
   sel.value = keep && state.luts.some(l => l.id === keep) ? keep : (state.favorite || '');
   updateFavBtn();
-  $('#lutTable').innerHTML = state.luts.map(l => `<tr>
-    <td><button class="star ${l.favorite ? 'on' : ''}" data-fav="${esc(l.id)}">★</button></td>
-    <td>${esc(l.name)}</td><td class="muted">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</td>
-    <td>${l.source === 'user' ? `<button class="ghost" data-del="${esc(l.id)}">Delete</button>` : ''}</td></tr>`).join('');
+  $('#lutTable').innerHTML = state.luts.map(l => `<tr class="${l.favorite ? 'fav' : ''}">
+    <td class="star-cell"><button class="star ${l.favorite ? 'on' : ''}" data-fav="${esc(l.id)}" title="Use for automatic processing">★</button></td>
+    <td class="name">${esc(l.name)}</td><td><span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span></td>
+    <td class="act">${l.source === 'user' ? `<button class="danger small" data-del="${esc(l.id)}">Delete</button>` : ''}</td></tr>`).join('');
   document.querySelectorAll('[data-fav]').forEach(b => b.onclick = () => setFav(b.dataset.fav));
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm('Delete this LUT?')) return;
-    await api('/api/luts/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'}); loadLuts();
+    await busy(b, () => api('/api/luts/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'}));
+    loadLuts();
   });
 }
-async function setFav(id) { await post('/api/luts/favorite', {id}); await loadLuts(); loadStatus(); }
+async function setFav(id) {
+  try { await post('/api/luts/favorite', {id}); toast(`${lutName(id)} is now the favourite look.`); }
+  catch (e) { toast(e.message, true); }
+  await loadLuts(); loadStatus();
+}
 function updateFavBtn() { const v = $('#lutSelect').value; $('#favBtn').classList.toggle('on', !!v && v === state.favorite); }
 $('#favBtn').onclick = () => { const v = $('#lutSelect').value; if (v) setFav(v); };
 $('#lutFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const fd = new FormData(); fd.append('file', f);
-  try { await api('/api/luts/upload', {method: 'POST', body: fd}); $('#lutMsg').textContent = 'Uploaded ' + f.name; }
+  $('#lutMsg').textContent = 'Uploading…';
+  try { await api('/api/luts/upload', {method: 'POST', body: fd}); $('#lutMsg').textContent = ''; toast('Uploaded ' + f.name); }
   catch (err) { $('#lutMsg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
   e.target.value = ''; loadLuts();
 };
@@ -186,11 +245,11 @@ async function loadManual() {
   state.selected = new Set([...state.selected].filter(id => state.assets.some(a => a.id === id)));
   $('#manualEmpty').style.display = state.assets.length ? 'none' : 'block';
   $('#manualGrid').innerHTML = state.assets.map(a => `
-    <div class="tile ${state.selected.has(a.id) ? 'sel' : ''}" data-id="${a.id}">
-      <input type="checkbox" ${state.selected.has(a.id) ? 'checked' : ''} ${a.processed ? 'disabled' : ''}>
-      ${a.processed ? '<span class="badge">done</span>' : ''}
+    <div class="tile ${state.selected.has(a.id) ? 'sel' : ''} ${a.processed ? 'done' : ''} ${a.id === state.current ? 'current' : ''}" data-id="${a.id}">
+      <input type="checkbox" aria-label="Select" ${state.selected.has(a.id) ? 'checked' : ''} ${a.processed ? 'disabled' : ''}>
+      ${a.processed ? '<span class="badge">Done</span>' : ''}
       <img loading="lazy" src="/api/thumb/${a.id}" alt="">
-      <div class="cap">${esc(a.name)} · ${esc(a.date)}</div></div>`).join('');
+      <div class="cap"><span class="fn">${esc(a.name)}</span><span>${esc(a.date)}</span></div></div>`).join('');
   document.querySelectorAll('#manualGrid .tile').forEach(t => {
     const id = t.dataset.id, cb = t.querySelector('input');
     cb.onclick = e => { e.stopPropagation(); cb.checked ? state.selected.add(id) : state.selected.delete(id);
@@ -200,20 +259,31 @@ async function loadManual() {
   updateProcessBtn();
 }
 function updateProcessBtn() {
-  $('#processSelected').disabled = !state.selected.size;
-  $('#processSelected').textContent = `Process selected (${state.selected.size}) with current settings`;
+  const n = state.selected.size;
+  $('#processSelected').disabled = !n;
+  $('#processSelected').textContent = n ? `Process ${n} selected` : 'Process selected';
+  $('#processSelected').title = 'Uses the look and sliders currently set in the editor';
 }
-$('#reloadManual').onclick = loadManual;
+$('#reloadManual').onclick = e => busy(e.currentTarget, loadManual);
 $('#selectAll').onclick = () => { state.assets.filter(a => !a.processed).forEach(a => state.selected.add(a.id)); loadManual(); };
 
 // ---------- editor ----------
+const fmt = (k, v) => { v = +v; if (k === 'exposure') return (v > 0 ? '+' : '') + v.toFixed(1); return (v > 0 && (k === 'temp' || k === 'tint') ? '+' : '') + v; };
 $('#sliders').innerHTML = SLIDERS.map(([k, label, min, max, step]) => `
-  <div class="slider"><label><span>${label}</span><span id="v_${k}">0</span></label>
+  <div class="slider"><label for="s_${k}"><span>${label}</span><span class="val" id="v_${k}">${fmt(k, 0)}</span></label>
   <input type="range" id="s_${k}" min="${min}" max="${max}" step="${step}" value="0"></div>`).join('');
-SLIDERS.forEach(([k]) => $('#s_' + k).oninput = e => {
-  state.params[k] = parseFloat(e.target.value); $('#v_' + k).textContent = e.target.value; schedulePreview();
+function showSlider(k) {
+  const el = $('#s_' + k); paintRange(el);
+  $('#v_' + k).textContent = fmt(k, el.value);
+  $('#v_' + k).classList.toggle('changed', +el.value !== 0);
+}
+SLIDERS.forEach(([k]) => {
+  showSlider(k);
+  $('#s_' + k).oninput = e => { state.params[k] = parseFloat(e.target.value); showSlider(k); schedulePreview(); };
+  // double-click a slider to put it back to 0
+  $('#s_' + k).ondblclick = () => { $('#s_' + k).value = 0; state.params[k] = 0; showSlider(k); schedulePreview(); };
 });
-$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => { state.params[k] = 0; $('#s_' + k).value = 0; $('#v_' + k).textContent = 0; }); schedulePreview(); };
+$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => { state.params[k] = 0; $('#s_' + k).value = 0; showSlider(k); }); schedulePreview(); };
 $('#lutSelect').onchange = () => { updateFavBtn(); schedulePreview(); };
 
 function previewUrl(id, size, lut, before) {
@@ -222,6 +292,7 @@ function previewUrl(id, size, lut, before) {
 }
 function openEditor(id) {
   const a = state.assets.find(x => x.id === id); state.current = id;
+  document.querySelectorAll('#manualGrid .tile').forEach(t => t.classList.toggle('current', t.dataset.id === id));
   $('#editor').style.display = 'grid';
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
   $('#processOne').disabled = a.processed;
@@ -269,6 +340,7 @@ function setSplit() {
   const v = $('#split').value;
   $('#beforeImg').style.clipPath = `inset(0 ${100 - v}% 0 0)`;
   $('#bar').style.left = v + '%';
+  paintRange($('#split'));
 }
 $('#split').oninput = setSplit; setSplit();
 
@@ -296,23 +368,25 @@ $('#afterImg').addEventListener('load', () => {
     $('#editor').scrollIntoView({behavior: 'smooth'});
 });
 
-async function startProcess(ids) {
-  const job = await post('/api/process', {asset_ids: ids, lut: $('#lutSelect').value || null, params: state.params});
-  alert(`Started: ${job.label}. Follow progress on the Activity tab.`);
-  state.selected.clear(); setTimeout(loadManual, 1500);
+async function startProcess(btn, ids) {
+  await busy(btn, async () => {
+    const job = await post('/api/process', {asset_ids: ids, lut: $('#lutSelect').value || null, params: state.params});
+    toast(`Started: ${job.label}. Follow progress on the Activity tab.`);
+    state.selected.clear(); updateProcessBtn(); setTimeout(loadManual, 1500);
+  });
 }
-$('#processOne').onclick = () => state.current && startProcess([state.current]);
-$('#processSelected').onclick = () => startProcess([...state.selected]);
+$('#processOne').onclick = e => state.current && startProcess(e.currentTarget, [state.current]);
+$('#processSelected').onclick = e => startProcess(e.currentTarget, [...state.selected]);
 
 // ---------- compare grid ----------
 $('#runCompare').onclick = async () => {
   if (!state.assets.length) await loadManual();
   const ids = state.selected.size ? [...state.selected].slice(0, 6) : state.assets.slice(0, 4).map(a => a.id);
-  if (!ids.length) { $('#cmpOut').innerHTML = '<p class="muted">No pictures in the manual album.</p>'; return; }
+  if (!ids.length) { $('#cmpOut').innerHTML = '<div class="empty"><b>No pictures to compare</b>Add pictures to the manual album first.</div>'; return; }
   const rows = [{id: '', name: 'Original (neutral)'}, ...state.luts];
-  $('#cmpOut').innerHTML = `<table>${rows.map(l => `<tr>
-    <td style="min-width:150px">${esc(l.name)}${l.id ? ` <button class="star ${l.id === state.favorite ? 'on' : ''}" data-cfav="${esc(l.id)}">★</button>` : ''}</td>
-    ${ids.map(id => `<td><img loading="lazy" src="${previewUrl(id, 440, l.id, !l.id)}"></td>`).join('')}</tr>`).join('')}</table>`;
+  $('#cmpOut').innerHTML = `<table>${rows.map(l => `<tr class="${l.id && l.id === state.favorite ? 'fav' : ''}">
+    <td class="name">${esc(l.name)}${l.id ? ` <button class="star ${l.id === state.favorite ? 'on' : ''}" data-cfav="${esc(l.id)}" title="Use for automatic processing">★</button>` : ''}</td>
+    ${ids.map(id => `<td><img loading="lazy" src="${previewUrl(id, 440, l.id, !l.id)}" alt=""></td>`).join('')}</tr>`).join('')}</table>`;
   document.querySelectorAll('[data-cfav]').forEach(b => b.onclick = async () => { await setFav(b.dataset.cfav); $('#runCompare').click(); });
 };
 
@@ -320,27 +394,36 @@ $('#runCompare').onclick = async () => {
 async function loadHistory() {
   const rows = await api('/api/history');
   $('#histTable').innerHTML = rows.length ? rows.map(r => `<tr>
-    <td>${esc(r.filename)}</td><td>${esc(r.album_name)}</td><td>${esc(lutName(r.lut))}</td>
-    <td class="muted">${esc(r.mode)}</td><td class="muted">${esc((r.created_at || '').replace('T', ' ').slice(0, 16))}</td>
-    <td><button class="ghost" data-undo="${r.raw_id}">Undo</button></td></tr>`).join('')
-    : '<tr><td colspan="6" class="muted">Nothing processed yet.</td></tr>';
+    <td class="fn">${esc(r.filename)}</td><td class="alb">${esc(r.album_name)}</td><td class="lut">${esc(lutName(r.lut))}</td>
+    <td class="mode"><span class="pill ${r.mode === 'auto' ? 'auto' : ''}">${esc(r.mode)}</span></td>
+    <td class="num muted">${esc((r.created_at || '').replace('T', ' ').slice(0, 16))}</td>
+    <td class="act"><button class="ghost small" data-undo="${esc(r.raw_id)}">Undo</button></td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Nothing processed yet.</td></tr>';
   document.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
     if (!confirm('Move the processed JPEG to the Immich trash and put the original back into the manual album?')) return;
-    await post('/api/undo/' + b.dataset.undo); loadHistory(); loadManual();
+    const ok = await busy(b, async () => { await post('/api/undo/' + b.dataset.undo); return true; });
+    if (ok) toast('Undone. The original is back in the manual album.');
+    loadHistory(); loadManual();
   });
 }
 
 // ---------- activity ----------
+const jobPill = s => s === 'finished' ? 'good' : s === 'running' || s === 'queued' ? 'run' : 'bad';
 async function loadActivity() {
   await loadStatus();
   const [jobs, log] = await Promise.all([api('/api/jobs'), api('/api/log')]);
-  $('#jobsBox').innerHTML = jobs.slice(0, 5).map(j =>
-    `<div class="muted" style="font-size:13px">${esc(j.created.slice(11, 16))} · ${esc(j.label)} · ${esc(j.status)}${j.total ? ` (${j.done}/${j.total})` : ''}</div>`).join('');
-  $('#logList').innerHTML = log.map(l =>
-    `<li class="${l.level}"><span class="muted">${esc(l.ts.replace('T', ' ').slice(0, 19))}</span> ${esc(l.message)}</li>`).join('');
+  $('#jobsBox').innerHTML = jobs.slice(0, 5).map(j => `<div class="job">
+    <span class="t">${esc(j.created.slice(11, 16))}</span><span>${esc(j.label)}${j.total ? ` <span class="muted">(${j.done}/${j.total})</span>` : ''}</span>
+    <span class="pill ${jobPill(j.status)}">${esc(j.status)}</span>
+    ${j.status === 'running' && j.total ? `<div class="prog"><i style="width:${Math.round(100 * j.done / j.total)}%"></i></div>` : ''}</div>`).join('');
+  $('#logList').innerHTML = log.length ? log.map(l =>
+    `<li class="${esc(l.level)}"><span class="ts">${esc(l.ts.replace('T', ' ').slice(0, 19))}</span><span class="msg">${esc(l.message)}</span></li>`).join('')
+    : '<li class="none">No log entries yet.</li>';
 }
-$('#autoToggle').onchange = e => post('/api/auto/toggle', {enabled: e.target.checked}).then(loadActivity);
-$('#runAuto').onclick = () => post('/api/auto/run').then(loadActivity);
+$('#autoToggle').onchange = e => post('/api/auto/toggle', {enabled: e.target.checked})
+  .then(() => toast(e.target.checked ? 'Automatic processing is on.' : 'Automatic processing is paused.'))
+  .catch(err => toast(err.message, true)).then(loadActivity);
+$('#runAuto').onclick = e => busy(e.currentTarget, async () => { await post('/api/auto/run'); toast('Checking the auto album now.'); await loadActivity(); });
 setInterval(() => { if ($('#activity').classList.contains('active')) loadActivity(); else loadStatus(); }, 6000);
 
 // ---------- start ----------
