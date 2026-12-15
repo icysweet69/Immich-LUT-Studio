@@ -71,7 +71,7 @@ behind a public reverse proxy.
 
 | Page | What it does |
 |---|---|
-| **Manual** | Thumbnails of the manual album. Click one to open the editor with the before/after split and sliders. Tick several to process them all with the current settings. |
+| **Manual** | Thumbnails of the manual album. Click one to open the editor: drag the line across the picture to compare before and after, pick a look, and adjust Light, Colour and Film finish. Tick several pictures to process them all with the current settings. |
 | **Compare** | A grid of your pictures × every LUT, to help you choose a favourite. Click ★ to make one the favourite. |
 | **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). ★ = used for automatic runs. |
 | **History** | Everything processed. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. |
@@ -89,8 +89,10 @@ Amber Night 800, Warm Mono 400. These are original looks made for this tool.
 * Automatic runs use the LUT only for now. The sliders are for manual runs.
 * Each picture is processed only once. Use **Undo** to redo it.
 * JPEGs and HEICs (e.g. from a phone) work too, but RAW gives the best results.
-* Double-click (double-tap) a slider to put it back to 0. The value next to each slider turns
-  amber when it is not 0.
+* In the editor, tap or click anywhere on the picture to move the before/after line there; double-click
+  puts it back in the middle.
+* Film finish presets (Clean, Subtle, Film, Disposable) set grain and vignette in one tap.
+* ↺ next to a slider, or double-clicking it, puts it back to 0. The value turns amber when it is not 0.
 * Short messages ("Started…", errors) appear at the bottom of the page and fade away by themselves.
 * The page works on a phone too: the tabs sit in a row under the title and the History list turns into cards.
 

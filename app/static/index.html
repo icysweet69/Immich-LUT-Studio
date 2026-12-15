@@ -52,23 +52,26 @@
         <div class="compare" id="compareBox">
           <img id="afterImg" alt="after">
           <img id="beforeImg" class="before" alt="before">
-          <div class="bar" id="bar"></div>
-          <span class="label l">Before</span><span class="label r">After</span>
+          <div class="bar" id="bar"><div class="handle" id="handle" tabindex="0" role="slider" aria-label="Before / after divider"
+            aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 6l-5 6 5 6M15 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
+          <span class="label l" id="lblBefore">Before</span><span class="label r" id="lblAfter">After</span>
           <span class="spinner" id="spin">Rendering…</span>
         </div>
-        <input type="range" id="split" min="0" max="100" value="50" aria-label="Before / after split">
         <p class="muted" id="editName"></p>
+        <p class="drag-hint">Drag the line across the picture to compare.</p>
       </div>
-      <div class="panel">
-        <label class="field-label" for="lutSelect">Look</label>
-        <div class="lut-row">
-          <select id="lutSelect"></select>
-          <button class="star" id="favBtn" title="Use for automatic processing" aria-label="Make favourite">★</button>
+      <div class="panel settings">
+        <div class="group">
+          <div class="group-head"><span class="field-label">Look</span>
+            <button class="fav-toggle" id="favBtn" title="Use this look for the automatic album"><span class="star-ico">★</span> <span id="favTxt">Make favourite</span></button></div>
+          <select id="lutSelect" class="sr-only" aria-label="Look"></select>
+          <div class="looks" id="lookList" role="radiogroup" aria-label="Look"></div>
         </div>
         <div id="sliders"></div>
         <div class="editor-actions">
           <button id="processOne">Process this picture</button>
-          <button class="ghost" id="resetSliders">Reset</button>
+          <button class="ghost" id="resetSliders" title="Set every slider back to 0 (the look stays)">Reset all</button>
         </div>
         <p class="hint">The finished JPEG goes into an album named after the day it was taken.
           The RAW stays in your library and leaves the manual album.</p>
@@ -165,18 +168,30 @@ async function busy(btn, fn) {
   finally { if (btn) { btn.classList.remove('busy'); btn.disabled = false; } }
 }
 
+// key, label, min, max, step, group, end labels (for sliders centred on 0)
 const SLIDERS = [
-  ['exposure', 'Exposure (EV)', -2, 2, 0.1],
-  ['temp', 'Temperature (cool ↔ warm)', -100, 100, 1],
-  ['tint', 'Tint (green ↔ magenta)', -100, 100, 1],
-  ['grain', 'Grain', 0, 100, 1],
-  ['vignette', 'Vignette', 0, 100, 1],
+  ['exposure', 'Exposure', -2, 2, 0.1, 'light', ['Darker', 'Brighter']],
+  ['temp', 'Temperature', -100, 100, 1, 'colour', ['Cooler', 'Warmer']],
+  ['tint', 'Tint', -100, 100, 1, 'colour', ['Green', 'Magenta']],
+  ['grain', 'Grain', 0, 100, 1, 'film'],
+  ['vignette', 'Vignette', 0, 100, 1, 'film'],
 ];
+const GROUPS = [
+  ['light', 'Light', 'Brightens or darkens before the look is applied, like over- or underexposing film.'],
+  ['colour', 'Colour', 'Shifts the white balance before the look. The looks are already warm, so small steps go a long way.'],
+  ['film', 'Film finish', 'Added after the look: soft grain (strongest in the midtones) and darker corners.'],
+];
+// One tap sets grain + vignette together.
+const FINISHES = [['Clean', 0, 0], ['Subtle', 15, 15], ['Film', 30, 25], ['Disposable', 45, 40]];
 let state = {luts: [], favorite: null, assets: [], selected: new Set(), current: null,
              params: Object.fromEntries(SLIDERS.map(s => [s[0], 0]))};
 
-// Colour the slider track up to the handle.
-function paintRange(el) { el.style.setProperty('--fill', ((el.value - el.min) / (el.max - el.min) * 100) + '%'); }
+// Colour the slider track: from 0 to the handle (sliders centred on 0 fill from the middle).
+function paintRange(el) {
+  const min = +el.min, max = +el.max, pos = (el.value - min) / (max - min) * 100, zero = (0 - min) / (max - min) * 100;
+  el.style.setProperty('--lo', Math.min(pos, zero) + '%');
+  el.style.setProperty('--hi', Math.max(pos, zero) + '%');
+}
 
 // ---------- tabs ----------
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -210,6 +225,7 @@ async function loadLuts() {
   sel.innerHTML = '<option value="">(no LUT)</option>' + state.luts.map(l =>
     `<option value="${esc(l.id)}">${esc(l.name)}${l.favorite ? ' ★' : ''}${l.source === 'user' ? ' (yours)' : ''}</option>`).join('');
   sel.value = keep && state.luts.some(l => l.id === keep) ? keep : (state.favorite || '');
+  renderLooks();
   updateFavBtn();
   $('#lutTable').innerHTML = state.luts.map(l => `<tr class="${l.favorite ? 'fav' : ''}">
     <td class="star-cell"><button class="star ${l.favorite ? 'on' : ''}" data-fav="${esc(l.id)}" title="Use for automatic processing">★</button></td>
@@ -227,8 +243,23 @@ async function setFav(id) {
   catch (e) { toast(e.message, true); }
   await loadLuts(); loadStatus();
 }
-function updateFavBtn() { const v = $('#lutSelect').value; $('#favBtn').classList.toggle('on', !!v && v === state.favorite); }
-$('#favBtn').onclick = () => { const v = $('#lutSelect').value; if (v) setFav(v); };
+function renderLooks() {
+  const cur = $('#lutSelect').value;
+  const items = [{id: '', name: 'No look', source: 'none'}, ...state.luts];
+  $('#lookList').innerHTML = items.map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
+      class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''}" data-look="${esc(l.id)}">
+      <span class="nm">${esc(l.name)}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Favourite (automatic album)">★</span>' : ''}
+      ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
+  document.querySelectorAll('#lookList .look').forEach(b => b.onclick = () => {
+    $('#lutSelect').value = b.dataset.look; renderLooks(); updateFavBtn(); schedulePreview();
+  });
+}
+function updateFavBtn() {
+  const v = $('#lutSelect').value, on = !!v && v === state.favorite;
+  $('#favBtn').classList.toggle('on', on); $('#favBtn').disabled = !v;
+  $('#favTxt').textContent = on ? 'Favourite' : 'Make favourite';
+}
+$('#favBtn').onclick = () => { const v = $('#lutSelect').value; if (v && v !== state.favorite) setFav(v); };
 $('#lutFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const fd = new FormData(); fd.append('file', f);
@@ -268,22 +299,63 @@ $('#reloadManual').onclick = e => busy(e.currentTarget, loadManual);
 $('#selectAll').onclick = () => { state.assets.filter(a => !a.processed).forEach(a => state.selected.add(a.id)); loadManual(); };
 
 // ---------- editor ----------
-const fmt = (k, v) => { v = +v; if (k === 'exposure') return (v > 0 ? '+' : '') + v.toFixed(1); return (v > 0 && (k === 'temp' || k === 'tint') ? '+' : '') + v; };
-$('#sliders').innerHTML = SLIDERS.map(([k, label, min, max, step]) => `
-  <div class="slider"><label for="s_${k}"><span>${label}</span><span class="val" id="v_${k}">${fmt(k, 0)}</span></label>
-  <input type="range" id="s_${k}" min="${min}" max="${max}" step="${step}" value="0"></div>`).join('');
+const level = v => v <= 0 ? 'Off' : v <= 20 ? 'Light' : v <= 45 ? 'Medium' : 'Strong';
+function fmt(k, v) {
+  v = +v;
+  if (k === 'exposure') return v === 0 ? '0 EV' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' EV';
+  if (k === 'grain' || k === 'vignette') return v === 0 ? 'Off' : `${v} · ${level(v)}`;
+  return v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v);
+}
+$('#sliders').innerHTML = GROUPS.map(([g, title, help]) => `
+  <div class="group" data-group="${g}">
+    <div class="group-head"><span class="field-label" title="${esc(help)}">${title}</span>
+      <button type="button" class="linkbtn" data-greset="${g}" hidden>Reset</button></div>
+    ${g === 'film' ? `<div class="finishes" role="group" aria-label="Quick film finish">${FINISHES.map(([n, gr, vi]) =>
+      `<button type="button" class="chip" data-finish="${gr},${vi}" title="Grain ${gr}, vignette ${vi}">${n}</button>`).join('')}</div>` : ''}
+    ${SLIDERS.filter(x => x[5] === g).map(([k, label, min, max, step, , ends]) => `
+      <div class="slider ${ends ? 'centred' : ''}" data-k="${k}">
+        <div class="s-head"><label for="s_${k}">${label}</label>
+          <button type="button" class="s-reset" data-reset="${k}" title="Back to 0" aria-label="Reset ${label}" hidden>↺</button>
+          <output class="val" id="v_${k}" for="s_${k}">${fmt(k, 0)}</output></div>
+        <input type="range" class="r-${k}" id="s_${k}" min="${min}" max="${max}" step="${step}" value="0">
+        ${ends ? `<div class="ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}
+      </div>`).join('')}
+    <p class="group-help">${help}</p>
+  </div>`).join('');
 function showSlider(k) {
   const el = $('#s_' + k); paintRange(el);
+  const changed = +el.value !== 0;
   $('#v_' + k).textContent = fmt(k, el.value);
-  $('#v_' + k).classList.toggle('changed', +el.value !== 0);
+  $('#v_' + k).classList.toggle('changed', changed);
+  document.querySelector(`[data-reset="${k}"]`).hidden = !changed;
 }
+function refreshGroups() {
+  GROUPS.forEach(([g]) => { document.querySelector(`[data-greset="${g}"]`).hidden = !SLIDERS.some(x => x[5] === g && state.params[x[0]] !== 0); });
+  const n = SLIDERS.filter(x => state.params[x[0]] !== 0).length;
+  $('#resetSliders').textContent = n ? `Reset all (${n})` : 'Reset all';
+  $('#resetSliders').disabled = !n;
+  document.querySelectorAll('[data-finish]').forEach(b => {
+    const [gr, vi] = b.dataset.finish.split(',').map(Number);
+    b.classList.toggle('on', state.params.grain === gr && state.params.vignette === vi);
+  });
+}
+function setParam(k, v) { state.params[k] = v; $('#s_' + k).value = v; showSlider(k); }
+function afterChange() { refreshGroups(); schedulePreview(); }
 SLIDERS.forEach(([k]) => {
   showSlider(k);
-  $('#s_' + k).oninput = e => { state.params[k] = parseFloat(e.target.value); showSlider(k); schedulePreview(); };
+  $('#s_' + k).oninput = e => { state.params[k] = parseFloat(e.target.value); showSlider(k); afterChange(); };
   // double-click a slider to put it back to 0
-  $('#s_' + k).ondblclick = () => { $('#s_' + k).value = 0; state.params[k] = 0; showSlider(k); schedulePreview(); };
+  $('#s_' + k).ondblclick = () => { setParam(k, 0); afterChange(); };
 });
-$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => { state.params[k] = 0; $('#s_' + k).value = 0; showSlider(k); }); schedulePreview(); };
+document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { setParam(b.dataset.reset, 0); afterChange(); });
+document.querySelectorAll('[data-greset]').forEach(b => b.onclick = () => {
+  SLIDERS.filter(x => x[5] === b.dataset.greset).forEach(([k]) => setParam(k, 0)); afterChange();
+});
+document.querySelectorAll('[data-finish]').forEach(b => b.onclick = () => {
+  const [gr, vi] = b.dataset.finish.split(',').map(Number); setParam('grain', gr); setParam('vignette', vi); afterChange();
+});
+$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => setParam(k, 0)); afterChange(); };
+refreshGroups();
 $('#lutSelect').onchange = () => { updateFavBtn(); schedulePreview(); };
 
 function previewUrl(id, size, lut, before) {
@@ -296,6 +368,7 @@ function openEditor(id) {
   $('#editor').style.display = 'grid';
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
   $('#processOne').disabled = a.processed;
+  setSplit(50);
   $('#afterImg').removeAttribute('src'); $('#beforeImg').removeAttribute('src');
   $('#compareBox').classList.remove('ready'); fitPreview();
   loadImage($('#beforeImg'), previewUrl(id, 1200, '', true), 'before');
@@ -336,21 +409,54 @@ async function loadImage(el, url, key) {
     if (!active && !failed) spin.style.display = 'none';
   }
 }
-function setSplit() {
-  const v = $('#split').value;
-  $('#beforeImg').style.clipPath = `inset(0 ${100 - v}% 0 0)`;
-  $('#bar').style.left = v + '%';
-  paintRange($('#split'));
+// Before/after divider: drag the line (or anywhere on the picture) sideways, tap to jump.
+let splitV = 50;
+function setSplit(v = splitV) {
+  splitV = Math.max(0, Math.min(100, v));
+  $('#beforeImg').style.clipPath = `inset(0 ${100 - splitV}% 0 0)`;
+  $('#bar').style.left = splitV + '%';
+  $('#handle').setAttribute('aria-valuenow', Math.round(splitV));
+  $('#lblBefore').classList.toggle('hide', splitV < 14);
+  $('#lblAfter').classList.toggle('hide', splitV > 86);
 }
-$('#split').oninput = setSplit; setSplit();
+(() => {
+  const box = $('#compareBox');
+  let drag = null;
+  const pct = e => { const r = box.getBoundingClientRect(); return (e.clientX - r.left) / r.width * 100; };
+  box.addEventListener('pointerdown', e => {
+    if (e.button > 0 || !box.classList.contains('ready')) return;
+    const onBar = e.target.closest('#bar') || Math.abs(pct(e) - splitV) < 6;
+    drag = {x: e.clientX, moved: false, onBar};
+    box.setPointerCapture(e.pointerId);
+    if (onBar) { box.classList.add('dragging'); e.preventDefault(); }
+  });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.x) < 4) return;
+    drag.moved = true; box.classList.add('dragging'); setSplit(pct(e));
+  });
+  const end = e => {
+    if (drag && !drag.moved && e.type === 'pointerup' && !drag.onBar) setSplit(pct(e));  // tap = jump there
+    drag = null; box.classList.remove('dragging');
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  $('#handle').addEventListener('keydown', e => {
+    const step = e.shiftKey ? 10 : 2;
+    const v = {ArrowLeft: splitV - step, ArrowRight: splitV + step, Home: 0, End: 100}[e.key];
+    if (v !== undefined) { e.preventDefault(); setSplit(v); }
+  });
+  box.addEventListener('dblclick', () => setSplit(50));
+})();
+setSplit();
 
 // Fit the preview into the browser window: the picture may be at most as tall as
-// the visible area below the sticky header, minus room for the split slider and name.
+// the visible area below the sticky header, minus room for the file name below it.
 function fitPreview() {
   const header = document.querySelector('header');
   const hh = header ? header.offsetHeight : 0;
   const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-  const room = Math.max(180, Math.floor(vh - hh - 110));
+  const room = Math.max(180, Math.floor(vh - hh - 90));
   document.documentElement.style.setProperty('--header-h', hh + 'px');
   document.documentElement.style.setProperty('--preview-max-h', room + 'px');
 }
@@ -358,8 +464,6 @@ window.addEventListener('resize', fitPreview);
 window.addEventListener('orientationchange', fitPreview);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', fitPreview);
 fitPreview();
-// Keep the split slider exactly as wide as the picture.
-if (window.ResizeObserver) new ResizeObserver(() => { $('#split').style.width = $('#compareBox').offsetWidth + 'px'; }).observe($('#compareBox'));
 $('#afterImg').addEventListener('load', () => {
   const box = $('#compareBox'), first = !box.classList.contains('ready');
   box.classList.add('ready');
