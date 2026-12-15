@@ -2,7 +2,22 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
-## [0.2.1] - 2026-12-15
+## [0.3.0] - 2026-12-15
+
+### Changed
+- Before/after: the slider under the picture is gone. Drag the line on the picture itself (it has a round handle), or tap/click anywhere on the picture to move the line there. Double-click puts it back in the middle; arrow keys move it when the handle is focused. On a phone a sideways swipe moves the line and an up/down swipe still scrolls the page. The "Before"/"After" labels hide when the line is close to them.
+- The preview gets a little more height, since the slider below it is gone. It still fits the window (0.1.3 fix kept).
+- Settings panel redesigned around what each control actually does in the pipeline (exposure and white balance before the look, grain and vignette after it):
+  - **Look**: all looks shown as buttons instead of a drop-down, with the favourite marked ★ and your uploads marked "yours". A "Make favourite" button sits next to the heading.
+  - **Light**: exposure, shown in EV, filled from the 0 mark, with "Darker / Brighter" at the ends.
+  - **Colour**: temperature and tint tracks show their colours (blue to amber, green to magenta) with a 0 mark, plus a note that the looks are already warm so small steps are enough.
+  - **Film finish**: one-tap presets Clean, Subtle, Film and Disposable set grain and vignette together. Values read "30 · Medium" etc.
+  - Each slider has a ↺ reset that appears once it is changed, each group has its own Reset, and "Reset all (n)" shows how many settings are changed. Double-click on a slider still resets it.
+
+### Not changed
+- Slider ranges, processing, routes and security behaviour are the same.
+
+## [0.2.1] - 2026-12-15 (released as part of 0.3.0)
 
 ### Changed
 - Polished interface with a warm film look: new colour palette, a faint film-grain texture, serif headings, a small logo, and consistent spacing, buttons and form fields everywhere. The login page got the same look.
