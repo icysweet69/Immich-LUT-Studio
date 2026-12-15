@@ -113,7 +113,7 @@ class Immich:
         r = self._req("GET", f"/assets/{asset_id}/thumbnail", params={"size": size}, timeout=30)
         return r.content, r.headers.get("Content-Type", "image/jpeg")
 
-    def upload(self, path, filename, created_at):
+    def upload(self, path, filename, created_at, mime="image/jpeg"):
         with open(path, "rb") as f:
             data = {
                 "deviceAssetId": f"lut-studio-{filename}-{int(time.time() * 1000)}",
@@ -124,7 +124,7 @@ class Immich:
             }
             r = self._req(
                 "POST", "/assets", data=data,
-                files={"assetData": (filename, f, "image/jpeg")}, timeout=300,
+                files={"assetData": (filename, f, mime)}, timeout=1800,
             )
         return r.json()["id"]
 

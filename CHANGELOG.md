@@ -2,6 +2,26 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.4.0] - 2026-12-15
+
+### Added
+- **Video tab**: videos get the same looks as photos: LUT, exposure, temperature, tint, grain and vignette, with the Film finish presets. It is separate from the photo editor but uses the same albums: videos in "To Be Processed (Manual)" show up here, results go into the same day album (`YYYY-MM-DD`) as `<name>_film.mp4`, and the original leaves the input album.
+- Live frame preview (pick any moment with the time slider), "Hold for before", and a 4-second preview clip to judge grain and motion before the full render.
+- Background rendering with ffmpeg on the CPU: progress bar, time left and Cancel, in its own queue so photos are not held up by a long video. ffmpeg runs at low priority so Immich stays responsive.
+- Sound is kept (copied when possible), as are resolution, frame rate, date, GPS and camera tags. Phone rotation is applied.
+- iPhone HDR (HLG / Dolby Vision) and other HDR videos are tone-mapped to normal BT.709 video (`VIDEO_HDR_NPL` to tune brightness).
+- Videos in "To Be Processed (Auto)" are rendered with the ★ look (LUT only, like photos). Switch on the Video tab; also paused by the global auto switch.
+- New optional settings: `VIDEO_CODEC`, `VIDEO_CRF`, `VIDEO_PRESET`, `VIDEO_THREADS`, `VIDEO_HDR_NPL`, `VIDEO_CACHE_MAX`.
+- Works on every screen size like the photo editor: on a phone the video editor opens full screen with the frame on top and the settings in Look / Light / Colour / Film tabs below, so "Render this video" is always visible without scrolling; held sideways the video sits left and the settings right; "‹ Videos" or the phone's back gesture closes it. Tablets and desktops show frame and settings side by side or stacked.
+- History and Undo work for videos too (the MP4 goes to the Immich trash, the original back into the manual album).
+
+### Changed
+- Docker image now includes ffmpeg (bigger image, full rebuild needed: `./update.sh` does it).
+- The colour maths for exposure/white balance and vignette is shared between photos and videos (photo results are unchanged).
+
+### Security
+- Videos follow the same rule as photos: only videos in the two input albums can be previewed, downloaded or processed, originals are never changed. Video downloads are kept in `data/video/` and wiped after processing and at startup.
+
 ## [0.3.1] - 2026-12-15
 
 ### Changed

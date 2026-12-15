@@ -18,6 +18,7 @@
     LUT Studio <span class="ver" id="version"></span></h1>
   <nav>
     <button data-tab="manual" class="active">Manual</button>
+    <button data-tab="video">Video</button>
     <button data-tab="compare">Compare</button>
     <button data-tab="luts">LUTs</button>
     <button data-tab="history">History</button>
@@ -89,6 +90,62 @@
     </div>
   </section>
 
+  <!-- VIDEO -->
+  <section id="video">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">Videos in the manual album</div>
+        <h2 id="videoAlbumName"></h2>
+        <p class="muted small">Same albums as your photos. Tap a video to set its look, tick several to render them in one go.</p>
+      </div>
+      <div class="actions">
+        <button class="ghost" id="reloadVideos">Reload</button>
+        <button id="renderSelected" disabled>Render selected</button>
+      </div>
+    </div>
+    <label class="toggle-line vauto"><input type="checkbox" class="switch" id="autoVideoToggle">
+      <span>Also render videos from <b id="autoNameV"></b> with the ★ look</span></label>
+    <div class="jobs" id="videoJobs"></div>
+    <div class="empty" id="videoEmpty" style="display:none"><b>No videos in the manual album</b>Add videos to it in Immich, then press Reload.</div>
+    <div class="grid" id="videoGrid"></div>
+
+    <div class="editor veditor" id="vEditor" style="display:none">
+      <div class="vstage-wrap">
+        <div class="vtop"><button class="ghost small" id="vClose">‹ Videos</button><span class="vname" id="vName"></span></div>
+        <div class="vstage" id="vStage">
+          <img id="vFrame" alt="Frame with the look">
+          <video id="vClip" playsinline muted loop controls hidden></video>
+          <span class="vlabel" id="vLabel" hidden>Before</span>
+          <span class="spinner" id="vSpin">Loading video…</span>
+        </div>
+        <div class="vtime"><input type="range" id="vTime" min="0" max="1" step="0.1" value="0" aria-label="Position in the video">
+          <output id="vTimeOut">0:00</output></div>
+        <div class="vbtns">
+          <button class="ghost small" id="vHold" title="Hold to see the frame without the look">Hold for before</button>
+          <button class="ghost small" id="vPlay">▶ 4-second preview</button>
+          <span class="muted small" id="vMeta"></span>
+        </div>
+      </div>
+      <div class="panel settings vsettings" id="vSettings" data-vptab="look">
+        <div class="ptabs vptabs" role="tablist" aria-label="Video settings">
+          <button type="button" role="tab" data-vptab="look">Look</button>
+          <button type="button" role="tab" data-vptab="light">Light</button>
+          <button type="button" role="tab" data-vptab="colour">Colour</button>
+          <button type="button" role="tab" data-vptab="film">Film</button>
+        </div>
+        <div class="group" data-vgroup="look"><div class="group-head"><label class="field-label" for="vLut">Look</label></div>
+          <select id="vLut"></select></div>
+        <div id="vSliders"></div>
+        <div class="editor-actions">
+          <button id="vRender">Render this video</button>
+          <button class="ghost" id="vReset">Reset all</button>
+        </div>
+        <p class="hint">Renders in the background (several minutes for long or 4K clips). The MP4 keeps the sound and goes
+          into the album of the day it was filmed; the original stays in your library and leaves the manual album.</p>
+      </div>
+    </div>
+  </section>
+
   <!-- COMPARE -->
   <section id="compare">
     <div class="sec-head">
@@ -123,8 +180,8 @@
   <section id="history">
     <div class="sec-head">
       <div>
-        <h2>Processed pictures</h2>
-        <p class="muted small">Undo moves the JPEG to the Immich trash and puts the original back into the manual album.</p>
+        <h2>Processed pictures and videos</h2>
+        <p class="muted small">Undo moves the result to the Immich trash and puts the original back into the manual album.</p>
       </div>
     </div>
     <div class="table-wrap" id="histWrap">
@@ -207,7 +264,7 @@ function paintRange(el) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
-  ({luts: loadLuts, history: loadHistory, activity: loadActivity})[b.dataset.tab]?.();
+  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos})[b.dataset.tab]?.();
 });
 
 // ---------- status ----------
@@ -216,10 +273,13 @@ async function loadStatus() {
   $('#version').textContent = 'v' + s.version;
   $('#manualName').textContent = s.manual_album;
   $('#autoName').textContent = s.auto_album;
+  $('#videoAlbumName').textContent = s.manual_album;
+  $('#autoNameV').textContent = s.auto_album;
+  $('#autoVideoToggle').checked = s.auto_video;
   $('#autoToggle').checked = s.auto_enabled;
   state.favorite = s.favorite_lut;
   const html = `<span class="dot ${s.immich_ok ? 'ok' : 'down'}"></span><span class="txt">`
-    + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy ? ' · working…' : '') + '</span>';
+    + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy || s.video_busy ? ' · working…' : '') + '</span>';
   $('#statusline').innerHTML = html;
   $('#statusline').title = s.immich_ok ? 'Immich connected' : 'Immich unreachable';
   $('#immichState').innerHTML = html;
@@ -549,7 +609,7 @@ async function loadHistory() {
     <td class="act"><button class="ghost small" data-undo="${esc(r.raw_id)}">Undo</button></td></tr>`).join('')
     : '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Nothing processed yet.</td></tr>';
   document.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
-    if (!confirm('Move the processed JPEG to the Immich trash and put the original back into the manual album?')) return;
+    if (!confirm('Move the processed file to the Immich trash and put the original back into the manual album?')) return;
     const ok = await busy(b, async () => { await post('/api/undo/' + b.dataset.undo); return true; });
     if (ok) toast('Undone. The original is back in the manual album.');
     loadHistory(); loadManual();
@@ -558,13 +618,15 @@ async function loadHistory() {
 
 // ---------- activity ----------
 const jobPill = s => s === 'finished' ? 'good' : s === 'running' || s === 'queued' ? 'run' : 'bad';
+// Share of a job that is done (videos also report progress inside the current file).
+const jobPct = j => Math.round(100 * Math.min(1, ((j.done || 0) + (j.kind === 'video' && j.done < j.total ? (j.progress || 0) : 0)) / Math.max(1, j.total)));
 async function loadActivity() {
   await loadStatus();
   const [jobs, log] = await Promise.all([api('/api/jobs'), api('/api/log')]);
   $('#jobsBox').innerHTML = jobs.slice(0, 5).map(j => `<div class="job">
     <span class="t">${esc(j.created.slice(11, 16))}</span><span>${esc(j.label)}${j.total ? ` <span class="muted">(${j.done}/${j.total})</span>` : ''}</span>
     <span class="pill ${jobPill(j.status)}">${esc(j.status)}</span>
-    ${j.status === 'running' && j.total ? `<div class="prog"><i style="width:${Math.round(100 * j.done / j.total)}%"></i></div>` : ''}</div>`).join('');
+    ${j.status === 'running' && j.total ? `<div class="prog"><i style="width:${jobPct(j)}%"></i></div>` : ''}</div>`).join('');
   $('#logList').innerHTML = log.length ? log.map(l =>
     `<li class="${esc(l.level)}"><span class="ts">${esc(l.ts.replace('T', ' ').slice(0, 19))}</span><span class="msg">${esc(l.message)}</span></li>`).join('')
     : '<li class="none">No log entries yet.</li>';
@@ -574,6 +636,199 @@ $('#autoToggle').onchange = e => post('/api/auto/toggle', {enabled: e.target.che
   .catch(err => toast(err.message, true)).then(loadActivity);
 $('#runAuto').onclick = e => busy(e.currentTarget, async () => { await post('/api/auto/run'); toast('Checking the auto album now.'); await loadActivity(); });
 setInterval(() => { if ($('#activity').classList.contains('active')) loadActivity(); else loadStatus(); }, 6000);
+
+// ---------- video ----------
+const vs = {list: [], sel: new Set(), cur: null, info: null, t: 0, seq: 0, beforeUrl: null,
+            params: Object.fromEntries(SLIDERS.map(s => [s[0], 0]))};
+const mmss = sec => { sec = Math.max(0, Math.round(sec || 0)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+const durTxt = d => { const m = /^(\d+):(\d+):(\d+)/.exec(d || ''); return m ? mmss(+m[1] * 3600 + +m[2] * 60 + +m[3]) : ''; };
+
+async function loadVideos() {
+  fillVideoLuts();
+  try { vs.list = await api('/api/videos/manual'); }
+  catch (e) { $('#videoGrid').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  vs.sel = new Set([...vs.sel].filter(id => vs.list.some(a => a.id === id)));
+  $('#videoEmpty').style.display = vs.list.length ? 'none' : 'block';
+  $('#videoGrid').innerHTML = vs.list.map(a => `
+    <div class="tile vtile ${vs.sel.has(a.id) ? 'sel' : ''} ${a.processed ? 'done' : ''} ${a.id === vs.cur ? 'current' : ''}" data-id="${a.id}">
+      <input type="checkbox" aria-label="Select" ${vs.sel.has(a.id) ? 'checked' : ''} ${a.processed ? 'disabled' : ''}>
+      ${a.processed ? '<span class="badge">Done</span>' : ''}
+      <img loading="lazy" src="/api/thumb/${a.id}" alt=""><span class="dur">▶ ${esc(durTxt(a.duration))}</span>
+      <div class="cap"><span class="fn">${esc(a.name)}</span><span>${esc(a.date)}</span></div></div>`).join('');
+  document.querySelectorAll('#videoGrid .tile').forEach(t => {
+    const id = t.dataset.id, cb = t.querySelector('input');
+    cb.onclick = e => { e.stopPropagation(); cb.checked ? vs.sel.add(id) : vs.sel.delete(id);
+      t.classList.toggle('sel', cb.checked); updateRenderBtn(); };
+    t.onclick = () => openVideo(id);
+  });
+  updateRenderBtn(); loadVideoJobs();
+}
+function updateRenderBtn() {
+  $('#renderSelected').disabled = !vs.sel.size;
+  $('#renderSelected').textContent = vs.sel.size ? `Render selected (${vs.sel.size})` : 'Render selected';
+}
+function fillVideoLuts() {
+  const sel = $('#vLut'), keep = sel.value;
+  sel.innerHTML = '<option value="">No look (only the sliders)</option>' + state.luts.map(l =>
+    `<option value="${esc(l.id)}">${esc(l.name)}${l.id === state.favorite ? ' ★' : ''}</option>`).join('');
+  sel.value = keep && [...sel.options].some(o => o.value === keep) ? keep : (state.favorite || '');
+}
+$('#vSliders').innerHTML = GROUPS.map(([g, title, help]) => `
+  <div class="group" data-vgroup="${g}"><div class="group-head"><span class="field-label" title="${esc(help)}">${title}</span></div>
+    ${g === 'film' ? `<div class="finishes">${FINISHES.map(([n, gr, vi]) =>
+      `<button type="button" class="chip" data-vfinish="${gr},${vi}">${n}</button>`).join('')}</div>` : ''}
+    ${SLIDERS.filter(x => x[5] === g).map(([k, label, min, max, step, , ends]) => `
+      <div class="slider ${ends ? 'centred' : ''}">
+        <div class="s-head"><label for="vs_${k}">${label}</label><output class="val" id="vv_${k}">${fmt(k, 0)}</output></div>
+        <input type="range" id="vs_${k}" min="${min}" max="${max}" step="${step}" value="0">
+        ${ends ? `<div class="ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}
+      </div>`).join('')}
+  </div>`).join('');
+function vShow(k) {
+  const el = $('#vs_' + k); paintRange(el);
+  $('#vv_' + k).textContent = fmt(k, el.value); $('#vv_' + k).classList.toggle('changed', +el.value !== 0);
+  document.querySelectorAll('[data-vfinish]').forEach(b => { const [gr, vi] = b.dataset.vfinish.split(',').map(Number);
+    b.classList.toggle('on', vs.params.grain === gr && vs.params.vignette === vi); });
+  markVTabs();
+}
+// Phone video editor: full screen like the photo editor, settings in tabs below the frame.
+function markVTabs() {
+  const tab = $('#vSettings').dataset.vptab;
+  document.querySelectorAll('[data-vptab]').forEach(b => {
+    if (b.tagName !== 'BUTTON') return;
+    const g = b.dataset.vptab;
+    b.classList.toggle('active', tab === g); b.setAttribute('aria-selected', tab === g);
+    b.classList.toggle('changed', g === 'look' ? $('#vLut').value !== (state.favorite || '')
+      : SLIDERS.some(x => x[5] === g && vs.params[x[0]] !== 0));
+  });
+}
+document.querySelectorAll('button[data-vptab]').forEach(b => b.onclick = () => { $('#vSettings').dataset.vptab = b.dataset.vptab; markVTabs(); });
+function vSet(k, v) { vs.params[k] = v; $('#vs_' + k).value = v; vShow(k); }
+let vTimer;
+function vChanged(delay = 400) { clearTimeout(vTimer); vTimer = setTimeout(vFrame, delay); }
+SLIDERS.forEach(([k]) => { vShow(k);
+  $('#vs_' + k).oninput = e => { vs.params[k] = parseFloat(e.target.value); vShow(k); vChanged(); };
+  $('#vs_' + k).ondblclick = () => { vSet(k, 0); vChanged(); }; });
+document.querySelectorAll('[data-vfinish]').forEach(b => b.onclick = () => {
+  const [gr, vi] = b.dataset.vfinish.split(',').map(Number); vSet('grain', gr); vSet('vignette', vi); vChanged(0); });
+$('#vReset').onclick = () => { SLIDERS.forEach(([k]) => vSet(k, 0)); vChanged(0); };
+$('#vLut').onchange = () => { markVTabs(); vChanged(0); };
+
+function vQuery(extra = {}) {
+  return new URLSearchParams({lut: $('#vLut').value, t: vs.t, ...vs.params, ...extra}).toString();
+}
+async function vFetch(url, what) {
+  const spin = $('#vSpin');
+  spin.textContent = what; spin.style.color = ''; spin.style.display = 'block';
+  const r = await fetch(url);
+  if (r.status === 401) { location.href = '/login'; return; }
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} throw new Error(m || ('HTTP ' + r.status)); }
+  return URL.createObjectURL(await r.blob());
+}
+function vFail(e) { $('#vSpin').textContent = 'Preview failed: ' + e.message; $('#vSpin').style.color = 'var(--bad)'; }
+async function vFrame() {
+  if (!vs.cur) return;
+  const seq = ++vs.seq, id = vs.cur;
+  $('#vClip').pause(); $('#vClip').hidden = true; $('#vFrame').hidden = false;
+  if (vs.beforeUrl) { URL.revokeObjectURL(vs.beforeUrl); vs.beforeUrl = null; }
+  try {
+    const url = await vFetch(`/api/video/frame/${id}?${vQuery({size: 1200})}`, 'Rendering frame…');
+    if (seq !== vs.seq) { URL.revokeObjectURL(url); return; }
+    if ($('#vFrame').dataset.obj) URL.revokeObjectURL($('#vFrame').dataset.obj);
+    $('#vFrame').dataset.obj = url; $('#vFrame').src = url; $('#vSpin').style.display = 'none';
+  } catch (e) { if (seq === vs.seq) vFail(e); }
+}
+async function openVideo(id) {
+  vs.cur = id; vs.t = 0; vs.info = null;
+  const a = vs.list.find(x => x.id === id);
+  $('#vName').textContent = a ? a.name : ''; $('#vMeta').textContent = '';
+  $('#vEditor').style.display = ''; $('#vFrame').removeAttribute('src');
+  document.querySelectorAll('#videoGrid .tile').forEach(t => t.classList.toggle('current', t.dataset.id === id));
+  if (phoneEditor()) {
+    if (!document.body.classList.contains('vediting')) history.pushState({veditor: 1}, '');
+    document.body.classList.add('vediting');
+  } else $('#vEditor').scrollIntoView({behavior: 'smooth', block: 'start'});
+  markVTabs();
+  $('#vSpin').textContent = 'Loading the video from Immich…'; $('#vSpin').style.color = ''; $('#vSpin').style.display = 'block';
+  try {
+    const inf = await api('/api/video/info/' + id);
+    if (vs.cur !== id) return;
+    vs.info = inf; vs.t = Math.min(1, inf.duration / 2);
+    $('#vTime').max = Math.max(0.1, inf.duration - 0.1).toFixed(1); $('#vTime').value = vs.t; $('#vTimeOut').textContent = mmss(vs.t);
+    $('#vMeta').textContent = `${inf.width}×${inf.height} · ${mmss(inf.duration)}${inf.hdr ? ' · HDR, toned down to normal video' : ''}${inf.audio.length ? '' : ' · no sound'}`;
+    vFrame();
+  } catch (e) { vFail(e); }
+}
+function closeVideo() {
+  const id = vs.cur; vs.cur = null; vs.seq++; $('#vClip').pause();
+  document.body.classList.remove('vediting'); $('#vEditor').style.display = 'none';
+  document.querySelectorAll('#videoGrid .tile').forEach(t => t.classList.remove('current'));
+  document.querySelector(`#videoGrid .tile[data-id="${id}"]`)?.scrollIntoView({block: 'center'});
+}
+$('#vClose').onclick = () => { if (history.state && history.state.veditor) history.back(); else closeVideo(); };
+window.addEventListener('popstate', () => { if (document.body.classList.contains('vediting')) closeVideo(); });
+PHONE_MQ.addEventListener?.('change', () => { if (!phoneEditor()) document.body.classList.remove('vediting');
+  else if (vs.cur && !document.body.classList.contains('vediting')) document.body.classList.add('vediting'); });
+$('#vTime').oninput = e => { vs.t = +e.target.value; $('#vTimeOut').textContent = mmss(vs.t); vChanged(250); };
+// Hold to compare with the frame without the look.
+const vBefore = async on => {
+  if (!vs.cur || !$('#vClip').hidden) return;
+  $('#vLabel').hidden = !on;
+  if (!on) { if ($('#vFrame').dataset.obj) $('#vFrame').src = $('#vFrame').dataset.obj; return; }
+  try {
+    if (!vs.beforeUrl) vs.beforeUrl = await vFetch(`/api/video/frame/${vs.cur}?${vQuery({size: 1200, before: true})}`, 'Loading the original frame…');
+    $('#vSpin').style.display = 'none';
+    if (!$('#vLabel').hidden) $('#vFrame').src = vs.beforeUrl;
+  } catch (e) { vFail(e); }
+};
+$('#vHold').onpointerdown = e => { e.preventDefault(); vBefore(true); };
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('#vHold').addEventListener(ev, () => vBefore(false)));
+$('#vHold').oncontextmenu = e => e.preventDefault();
+$('#vPlay').onclick = e => busy(e.currentTarget, async () => {
+  if (!vs.cur) return;
+  const seq = ++vs.seq;
+  try {
+    const url = await vFetch(`/api/video/clip/${vs.cur}?${vQuery()}`, 'Rendering a 4-second preview…');
+    if (seq !== vs.seq) { URL.revokeObjectURL(url); return; }
+    const v = $('#vClip');
+    if (v.dataset.obj) URL.revokeObjectURL(v.dataset.obj);
+    v.dataset.obj = url; v.src = url; v.hidden = false; $('#vFrame').hidden = true; $('#vSpin').style.display = 'none';
+    v.play().catch(() => {});
+  } catch (err) { if (seq === vs.seq) vFail(err); }
+});
+
+async function startVideo(btn, ids) {
+  await busy(btn, async () => {
+    const job = await post('/api/video/process', {asset_ids: ids, lut: $('#vLut').value || null, params: vs.params});
+    toast(`Started: ${job.label}. Progress shows above the videos.`);
+    vs.sel.clear(); updateRenderBtn(); loadVideoJobs(); setTimeout(loadVideos, 1500);
+  });
+}
+$('#vRender').onclick = e => vs.cur && startVideo(e.currentTarget, [vs.cur]);
+$('#renderSelected').onclick = e => startVideo(e.currentTarget, [...vs.sel]);
+$('#reloadVideos').onclick = e => busy(e.currentTarget, loadVideos);
+$('#autoVideoToggle').onchange = e => post('/api/video/auto', {enabled: e.target.checked})
+  .then(() => toast(e.target.checked ? 'Videos in the auto album will be rendered too.' : 'Videos in the auto album are left alone.'))
+  .catch(err => toast(err.message, true));
+
+let vJobsRunning = false;
+async function loadVideoJobs() {
+  let jobs;
+  try { jobs = (await api('/api/jobs')).filter(j => j.kind === 'video'); } catch { return; }
+  const live = jobs.filter(j => j.status === 'running' || j.status === 'queued');
+  if (vJobsRunning && !live.length) loadVideos();  // a render just finished: refresh the Done badges
+  vJobsRunning = live.length > 0;
+  const recent = [...live, ...jobs.filter(j => !live.includes(j)).slice(0, Math.max(0, 2 - live.length))];
+  $('#videoJobs').innerHTML = recent.filter(j => j.total || live.includes(j)).map(j => `<div class="job">
+    <span class="t">${esc(j.created.slice(11, 16))}</span>
+    <span>${esc(j.label)}${j.status === 'running' && j.current ? ` <span class="muted">· ${esc(j.current)}${j.eta != null ? ` · about ${mmss(j.eta)} left` : ''}</span>` : ''}</span>
+    <span class="jr"><span class="pill ${jobPill(j.status)}">${esc(j.status)}</span>
+      ${live.includes(j) ? `<button class="ghost small" data-vcancel="${esc(j.id)}">Cancel</button>` : ''}</span>
+    ${j.status === 'running' && j.total ? `<div class="prog"><i style="width:${jobPct(j)}%"></i></div>` : ''}</div>`).join('');
+  document.querySelectorAll('[data-vcancel]').forEach(b => b.onclick = () => busy(b, async () => {
+    await post('/api/video/cancel/' + b.dataset.vcancel); toast('Cancelled. Nothing was uploaded for that video.'); loadVideoJobs(); }));
+}
+setInterval(() => { if ($('#video').classList.contains('active') && vJobsRunning) loadVideoJobs(); }, 2500);
 
 // ---------- start ----------
 (async () => { await loadStatus(); await loadLuts(); loadManual(); })();

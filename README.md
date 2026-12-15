@@ -13,6 +13,8 @@ warm film / disposable-camera look.
   "to be processed" album.
 * Finished JPEGs are full resolution and keep **all original metadata** (date, camera, GPS).
   They sit next to the RAW in your timeline.
+* **Videos** (new in 0.4.0) get the same looks, exposure, colour, grain and vignette, on their own
+  **Video** tab. They use the same two albums and land in the same day albums, as MP4 with sound.
 
 Current version: see `VERSION` (also shown in the web page header and on the login page).
 
@@ -72,6 +74,7 @@ behind a public reverse proxy.
 | Page | What it does |
 |---|---|
 | **Manual** | Thumbnails of the manual album. Click one to open the editor: drag the line across the picture to compare before and after, pick a look, and adjust Light, Colour and Film finish. Tick several pictures to process them all with the current settings. |
+| **Video** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
 | **Compare** | A grid of your pictures × every LUT, to help you choose a favourite. Click ★ to make one the favourite. |
 | **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). ★ = used for automatic runs. |
 | **History** | Everything processed. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. |
@@ -93,6 +96,13 @@ Amber Night 800, Warm Mono 400. These are original looks made for this tool.
   puts it back in the middle.
 * Film finish presets (Clean, Subtle, Film, Disposable) set grain and vignette in one tap.
 * ↺ next to a slider, or double-clicking it, puts it back to 0. The value turns amber when it is not 0.
+* **Videos:** rendered on the CPU with ffmpeg (no GPU needed), at low priority so Immich stays responsive.
+  Expect very roughly real time to 3× the clip length for 1080p, and longer for 4K. Resolution, frame
+  rate and sound are kept; the result is an H.264 MP4 (`VIDEO_CODEC=hevc` for smaller files).
+  iPhone HDR videos (HLG / Dolby Vision) are tone-mapped to normal video, because the looks are made for
+  normal (SDR) pictures. If they come out too dark or bright, change `VIDEO_HDR_NPL` (lower = brighter).
+  Date, GPS and camera tags are copied. The colour maths is the same as for photos; grain on video
+  is moving film grain, so it can look a little different from the still grain.
 * Short messages ("Started…", errors) appear at the bottom of the page and fade away by themselves.
 * The page works on a phone too: the tabs sit in a row under the title and the History list turns into cards.
   Opening a picture on a phone shows a full-screen editor with the settings in tabs below the picture;
@@ -113,7 +123,9 @@ Older images also stay on the machine as `immich-lut-studio:<version>`.
 ## 6. Backup
 
 Back up the `data/` folder. It contains `state.db` (history, favourite, settings) and `luts/`
-(your uploaded LUTs). The `data/cache/` folder can be deleted at any time.
+(your uploaded LUTs). The `data/cache/` and `data/video/` folders can be deleted at any time
+(`data/video/` holds up to `VIDEO_CACHE_MAX` downloaded videos while you edit, plus renders in progress,
+so leave some free disk space for big 4K clips).
 
 ## 7. Troubleshooting
 
@@ -125,6 +137,8 @@ Back up the `data/` folder. It contains `state.db` (history, favourite, settings
   `sudo chown -R root:root data && ./update.sh`
 * **"not in a LUT Studio input album" (403)** → the picture was removed from the input album
   (or was never in it). Put it into "To Be Processed (Manual)" and reload the page.
+* **Video preview or render fails** → the Activity log shows the end of the ffmpeg message. Check that the
+  startup log says "Video support: ffmpeg …".
 * **Logs:** `docker logs -f immich-lut-studio`
 
 ## 8. Security: what LUT Studio can see

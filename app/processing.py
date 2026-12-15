@@ -147,16 +147,30 @@ def _grain_field(h, w, seed):
     return np.asarray(Image.fromarray(small, "F").resize((w, h), Image.BILINEAR), np.float32)
 
 
+def wb_gain(p, base_ev=None):
+    """Per-channel multiplier (linear light) for the exposure/temperature/tint sliders."""
+    ev = config.BASE_EXPOSURE_EV if base_ev is None else base_ev
+    return np.array([
+        1 + 0.25 * p["temp"] / 100,
+        1 - 0.15 * p["tint"] / 100,
+        1 - 0.25 * p["temp"] / 100,
+    ], np.float32) * (2.0 ** (p["exposure"] + ev))
+
+
+def vignette_factor(h, w, strength):
+    """Darkening multiplier (H, W) for the vignette slider (strength 0..1)."""
+    xs = (np.arange(w, dtype=np.float32) - w / 2) / (w / 2)
+    aspect = h / w
+    ys = (np.arange(h, dtype=np.float32) - h / 2) / (h / 2) * aspect
+    d = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(1 + aspect ** 2)
+    return 1 - strength * 0.75 * np.power(d, 2.2)
+
+
 def render(lin, lut=None, params=None, seed=None):
     """Develop a linear image. Returns uint8 RGB (H, W, 3)."""
     p = clean_params(params)
     h, w = lin.shape[:2]
-    gain = 2.0 ** (p["exposure"] + config.BASE_EXPOSURE_EV)
-    wb = np.array([
-        1 + 0.25 * p["temp"] / 100,
-        1 - 0.15 * p["tint"] / 100,
-        1 - 0.25 * p["temp"] / 100,
-    ], np.float32) * gain
+    wb = wb_gain(p)
 
     vig = p["vignette"] / 100.0
     grain = p["grain"] / 100.0
