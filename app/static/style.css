@@ -335,3 +335,47 @@ tr.fav td.name { color: var(--accent2); font-weight: 600; }
   #histWrap td.mode { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- full-screen editor on phones (body.editing, set from JS) ---------- */
+.ed-top, .ptabs { display: none; }
+.ptabs { gap: 2px; padding: 3px; margin: 10px 0 2px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; }
+.ptabs button { flex: 1; position: relative; background: none; border: 0; box-shadow: none; min-height: 34px; padding: 6px 4px;
+  color: var(--muted); font-weight: 500; font-size: 13.5px; border-radius: 7px; }
+.ptabs button:hover { filter: none; }
+.ptabs button.active { background: var(--panel2); color: var(--accent2); box-shadow: 0 0 0 1px var(--line2) inset; }
+.ptabs button.changed::after { content: ""; position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+body.editing { overflow: hidden; }
+body.editing #editor { position: fixed; inset: 0; z-index: 30; margin: 0; padding: 0; border: 0; gap: 0;
+  display: flex !important; flex-direction: column; background: var(--bg); }
+body.editing .ed-top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line); background: #1a1511; }
+body.editing .ed-name { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+body.editing .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding: 6px 8px; }
+body.editing #editName, body.editing .drag-hint, body.editing .settings .hint, body.editing .group-help { display: none; }
+body.editing .compare { border-radius: 10px; }
+body.editing .settings { flex: none; position: static; border-radius: 16px 16px 0 0; border-bottom: 0; box-shadow: 0 -10px 30px #0009;
+  padding: 0 12px calc(10px + env(safe-area-inset-bottom)); }
+body.editing .ptabs { display: flex; }
+body.editing .settings .group { display: none; border: 0; padding: 8px 0 0; height: 176px; overflow-y: auto; }
+body.editing .settings[data-ptab=look] .group[data-group=look],
+body.editing .settings[data-ptab=light] .group[data-group=light],
+body.editing .settings[data-ptab=colour] .group[data-group=colour],
+body.editing .settings[data-ptab=film] .group[data-group=film] { display: block; }
+body.editing .group-head { margin-bottom: 2px; }
+body.editing .looks { grid-auto-flow: column; grid-template-columns: none; grid-template-rows: repeat(3, auto); grid-auto-columns: 47%;
+  overflow-x: auto; overflow-y: hidden; max-height: none; scroll-snap-type: x proximity; padding-bottom: 4px; }
+body.editing .look { scroll-snap-align: start; min-height: 40px; }
+body.editing .slider { margin: 6px 0 2px; }
+body.editing .finishes { flex-wrap: nowrap; overflow-x: auto; }
+body.editing .editor-actions { margin-top: 8px; }
+body.editing #toasts { bottom: auto; top: calc(60px + env(safe-area-inset-top)); }
+/* phone held sideways: picture left, settings right */
+@media (max-height: 500px) and (pointer: coarse) {
+  body.editing #editor { display: grid !important; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr); }
+  body.editing .ed-top { grid-column: 1 / -1; padding-top: 6px; padding-bottom: 6px; }
+  body.editing .settings { border-radius: 0; border-left: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; }
+  body.editing .settings .group { height: auto; flex: 1; }
+  body.editing .looks { grid-template-rows: repeat(2, auto); }
+}
+body.editing .settings, body.editing .settings .group, body.editing .looks { min-width: 0; max-width: 100%; }
+body.editing .settings { width: 100%; align-self: stretch; }

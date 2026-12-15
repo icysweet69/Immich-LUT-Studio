@@ -95,6 +95,8 @@ Amber Night 800, Warm Mono 400. These are original looks made for this tool.
 * ↺ next to a slider, or double-clicking it, puts it back to 0. The value turns amber when it is not 0.
 * Short messages ("Started…", errors) appear at the bottom of the page and fade away by themselves.
 * The page works on a phone too: the tabs sit in a row under the title and the History list turns into cards.
+  Opening a picture on a phone shows a full-screen editor with the settings in tabs below the picture;
+  "‹ Album" or the phone's back button returns to the album.
 
 ## 5. Updating to a new version
 

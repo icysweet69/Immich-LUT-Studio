@@ -2,7 +2,16 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
-## [0.3.0] - 2026-12-15
+## [0.3.1] - 2026-12-15
+
+### Changed
+- Phone editor: opening a picture on a phone now shows a full-screen editor, so you never have to scroll to reach the controls. The picture fills the top, the settings sit below it in four tabs (Look, Light, Colour, Film) and "Process this picture" is always visible at the bottom. A dot on a tab means something in it is changed. "‹ Album" (or the phone's back gesture/button) returns to the album.
+- Looks on the phone editor scroll sideways in three rows; Film finish presets stay on one line.
+- Phone held sideways: picture on the left, settings on the right.
+- In the phone editor, messages appear at the top so they don't cover the controls.
+- Desktop is unchanged.
+
+## [0.3.0] - 2026-12-15 (released as part of 0.3.1)
 
 ### Changed
 - Before/after: the slider under the picture is gone. Drag the line on the picture itself (it has a round handle), or tap/click anywhere on the picture to move the line there. Double-click puts it back in the middle; arrow keys move it when the handle is focused. On a phone a sideways swipe moves the line and an up/down swipe still scrolls the page. The "Before"/"After" labels hide when the line is close to them.
