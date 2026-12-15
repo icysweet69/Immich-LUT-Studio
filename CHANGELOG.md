@@ -2,6 +2,21 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.5.0] - 2026-12-15
+
+### Added
+- **Favourite page**: the favourite is now a full preset, not just a LUT: look plus exposure, temperature, tint, grain and vignette (with the Film finish presets). Edit it with a live preview on a picture from the manual album, then **Save favourite**.
+- Automatic runs (photos and videos in "To Be Processed (Auto)") apply the whole favourite.
+- The favourite is the default of the manual photo and video editors: they open with its look and sliders, and Reset goes back to the favourite's values. After you change the favourite, an editor you have not touched moves to the new values.
+- Photo editor: **★ Save as favourite** saves the current look and sliders as the favourite.
+- API: `GET/POST /api/favorite` (`{lut, params}`); `/api/status` also returns `favorite_params`.
+
+### Changed
+- The ★ on the LUTs and Compare pages still changes only the favourite look; the other favourite settings stay.
+
+### Upgrading
+- Nothing to do. The existing favourite LUT is kept, with all sliders at 0 until you change them, so automatic results are the same as before until you save new favourite settings. No rebuild needed beyond the usual `./update.sh` (if 0.4.0 is not installed yet, this update also does its ffmpeg rebuild).
+
 ## [0.4.0] - 2026-12-15
 
 ### Added

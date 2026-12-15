@@ -19,6 +19,7 @@
   <nav>
     <button data-tab="manual" class="active">Manual</button>
     <button data-tab="video">Video</button>
+    <button data-tab="favourite">Favourite</button>
     <button data-tab="compare">Compare</button>
     <button data-tab="luts">LUTs</button>
     <button data-tab="history">History</button>
@@ -75,14 +76,14 @@
         </div>
         <div class="group" data-group="look">
           <div class="group-head"><span class="field-label">Look</span>
-            <button class="fav-toggle" id="favBtn" title="Use this look for the automatic album"><span class="star-ico">★</span> <span id="favTxt">Make favourite</span></button></div>
+            <button class="fav-toggle" id="favBtn" title="Save this look and these sliders as the favourite (automatic album and editor defaults)"><span class="star-ico">★</span> <span id="favTxt">Save as favourite</span></button></div>
           <select id="lutSelect" class="sr-only" aria-label="Look"></select>
           <div class="looks" id="lookList" role="radiogroup" aria-label="Look"></div>
         </div>
         <div id="sliders"></div>
         <div class="editor-actions">
           <button id="processOne">Process this picture</button>
-          <button class="ghost" id="resetSliders" title="Set every slider back to 0 (the look stays)">Reset all</button>
+          <button class="ghost" id="resetSliders" title="Set every slider back to the favourite's value (the look stays)">Reset all</button>
         </div>
         <p class="hint">The finished JPEG goes into an album named after the day it was taken.
           The RAW stays in your library and leaves the manual album.</p>
@@ -138,10 +139,41 @@
         <div id="vSliders"></div>
         <div class="editor-actions">
           <button id="vRender">Render this video</button>
-          <button class="ghost" id="vReset">Reset all</button>
+          <button class="ghost" id="vReset" title="Set every slider back to the favourite's value">Reset all</button>
         </div>
         <p class="hint">Renders in the background (several minutes for long or 4K clips). The MP4 keeps the sound and goes
           into the album of the day it was filmed; the original stays in your library and leaves the manual album.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAVOURITE -->
+  <section id="favourite">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">Automatic album · editor defaults</div>
+        <h2>Favourite settings</h2>
+        <p class="muted small">Applied to every picture and video in <b id="autoNameF"></b>, and the starting point of the photo and video editors.</p>
+      </div>
+    </div>
+    <div class="fav-layout">
+      <div class="fav-left">
+        <div class="panel fav-preview">
+          <div class="fav-frame"><img id="favImg" alt="Preview of the favourite"><span class="spinner" id="favSpin"></span></div>
+          <p class="muted small" id="favPrevNote"></p>
+        </div>
+        <div class="panel settings"><div class="group fav-lookgroup">
+          <div class="group-head"><span class="field-label">Look</span><span class="muted small">The ★ on the LUTs page changes this too.</span></div>
+          <div class="looks" id="favLooks" role="radiogroup" aria-label="Favourite look"></div>
+        </div></div>
+      </div>
+      <div class="panel settings fav-right">
+        <div id="favSliders"></div>
+        <div class="fav-actions">
+          <span class="muted small" id="favStatus"></span>
+          <button class="ghost" id="favRevert">Undo changes</button>
+          <button id="favSave">Save favourite</button>
+        </div>
       </div>
     </div>
   </section>
@@ -163,7 +195,7 @@
     <div class="sec-head">
       <div>
         <h2>Looks (LUTs)</h2>
-        <p class="muted small">The starred look is used for the automatic album.</p>
+        <p class="muted small">The starred look is the favourite, used for the automatic album. Grain and the other favourite settings are on the Favourite page.</p>
       </div>
       <div class="actions">
         <span class="muted small" id="lutMsg"></span>
@@ -250,8 +282,15 @@ const GROUPS = [
 ];
 // One tap sets grain + vignette together.
 const FINISHES = [['Clean', 0, 0], ['Subtle', 15, 15], ['Film', 30, 25], ['Disposable', 45, 40]];
-let state = {luts: [], favorite: null, assets: [], selected: new Set(), current: null,
-             params: Object.fromEntries(SLIDERS.map(s => [s[0], 0]))};
+const ZERO = () => Object.fromEntries(SLIDERS.map(s => [s[0], 0]));
+// favParams = the saved favourite sliders; they are the defaults ("reset" values) of both editors.
+let state = {luts: [], favorite: null, favParams: ZERO(), assets: [], selected: new Set(), current: null, params: ZERO()};
+const dv = k => +(state.favParams[k] || 0);
+const sameParams = (a, b) => SLIDERS.every(([k]) => +(a[k] || 0) === +(b[k] || 0));
+function favSummary(lut, p) {
+  const extra = SLIDERS.filter(([k]) => +(p[k] || 0)).map(([k, label]) => `${label} ${fmt(k, p[k])}`);
+  return lutName(lut) + (extra.length ? ' + ' + extra.join(', ') : '');
+}
 
 // Colour the slider track: from 0 to the handle (sliders centred on 0 fill from the middle).
 function paintRange(el) {
@@ -264,7 +303,7 @@ function paintRange(el) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
-  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos})[b.dataset.tab]?.();
+  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, favourite: openFavPage})[b.dataset.tab]?.();
 });
 
 // ---------- status ----------
@@ -278,12 +317,14 @@ async function loadStatus() {
   $('#autoVideoToggle').checked = s.auto_video;
   $('#autoToggle').checked = s.auto_enabled;
   state.favorite = s.favorite_lut;
+  if (!state.favLoaded) { state.favParams = s.favorite_params || ZERO(); state.favLoaded = true; }
+  $('#autoNameF').textContent = s.auto_album;
   const html = `<span class="dot ${s.immich_ok ? 'ok' : 'down'}"></span><span class="txt">`
     + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy || s.video_busy ? ' · working…' : '') + '</span>';
   $('#statusline').innerHTML = html;
   $('#statusline').title = s.immich_ok ? 'Immich connected' : 'Immich unreachable';
   $('#immichState').innerHTML = html;
-  $('#favLine').textContent = `Favourite look (used automatically): ${lutName(s.favorite_lut)} · checks every ${Math.round(s.poll_seconds/60)} min`;
+  $('#favLine').textContent = `Favourite (used automatically): ${favSummary(s.favorite_lut, state.favParams)} · checks every ${Math.round(s.poll_seconds/60)} min`;
   return s;
 }
 
@@ -310,9 +351,37 @@ async function loadLuts() {
   });
 }
 async function setFav(id) {
+  const old = {lut: state.favorite, params: {...state.favParams}};
   try { await post('/api/luts/favorite', {id}); toast(`${lutName(id)} is now the favourite look.`); }
   catch (e) { toast(e.message, true); }
-  await loadLuts(); loadStatus();
+  await loadLuts(); syncDefaults(old); loadStatus();
+}
+// Save the whole favourite (look + sliders).
+async function saveFavourite(lut, params) {
+  const old = {lut: state.favorite, params: {...state.favParams}};
+  const r = await post('/api/favorite', {lut, params});
+  state.favParams = r.params;
+  await loadLuts(); syncDefaults(old); loadStatus();
+  toast('Favourite saved: ' + favSummary(r.lut, r.params));
+}
+// The favourite is the default of both editors: an editor still on the old favourite moves to the new one.
+function syncDefaults(old, force = false) {
+  if (force || ($('#lutSelect').value === (old.lut || '') && sameParams(state.params, old.params))) {
+    $('#lutSelect').value = state.favorite || '';
+    SLIDERS.forEach(([k]) => setParam(k, dv(k)));
+    renderLooks(); if (state.current) schedulePreview(0);
+  }
+  updateFavBtn(); refreshGroups(); markTabs();
+  const vWas = $('#vLut').options.length ? $('#vLut').value : (old.lut || '');
+  fillVideoLuts();
+  if (force || (vWas === (old.lut || '') && sameParams(vs.params, old.params))) {
+    $('#vLut').value = state.favorite || '';
+    SLIDERS.forEach(([k]) => vSet(k, dv(k)));
+    if (vs.cur) vChanged(0);
+  } else $('#vLut').value = vWas;
+  markVTabs();
+  // Refresh the Favourite page unless it holds unsaved edits.
+  if (fav.lut !== null && (!fav.dirty() || (fav.lut === old.lut && sameParams(fav.params, old.params)))) openFavPage();
 }
 function renderLooks() {
   const cur = $('#lutSelect').value;
@@ -326,11 +395,12 @@ function renderLooks() {
   });
 }
 function updateFavBtn() {
-  const v = $('#lutSelect').value, on = !!v && v === state.favorite;
-  $('#favBtn').classList.toggle('on', on); $('#favBtn').disabled = !v;
-  $('#favTxt').textContent = on ? 'Favourite' : 'Make favourite';
+  const v = $('#lutSelect').value, on = !!v && v === state.favorite && sameParams(state.params, state.favParams);
+  $('#favBtn').classList.toggle('on', on); $('#favBtn').disabled = !v || on;
+  $('#favTxt').textContent = on ? 'Favourite' : 'Save as favourite';
 }
-$('#favBtn').onclick = () => { const v = $('#lutSelect').value; if (v && v !== state.favorite) setFav(v); };
+$('#favBtn').onclick = e => { const v = $('#lutSelect').value;
+  if (v) busy(e.currentTarget, () => saveFavourite(v, {...state.params})).then(updateFavBtn); };
 $('#lutFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const fd = new FormData(); fd.append('file', f);
@@ -386,7 +456,7 @@ $('#sliders').innerHTML = GROUPS.map(([g, title, help]) => `
     ${SLIDERS.filter(x => x[5] === g).map(([k, label, min, max, step, , ends]) => `
       <div class="slider ${ends ? 'centred' : ''}" data-k="${k}">
         <div class="s-head"><label for="s_${k}">${label}</label>
-          <button type="button" class="s-reset" data-reset="${k}" title="Back to 0" aria-label="Reset ${label}" hidden>↺</button>
+          <button type="button" class="s-reset" data-reset="${k}" title="Back to the favourite's value" aria-label="Reset ${label}" hidden>↺</button>
           <output class="val" id="v_${k}" for="s_${k}">${fmt(k, 0)}</output></div>
         <input type="range" class="r-${k}" id="s_${k}" min="${min}" max="${max}" step="${step}" value="0">
         ${ends ? `<div class="ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}
@@ -395,14 +465,14 @@ $('#sliders').innerHTML = GROUPS.map(([g, title, help]) => `
   </div>`).join('');
 function showSlider(k) {
   const el = $('#s_' + k); paintRange(el);
-  const changed = +el.value !== 0;
+  const changed = +el.value !== dv(k);
   $('#v_' + k).textContent = fmt(k, el.value);
   $('#v_' + k).classList.toggle('changed', changed);
   document.querySelector(`[data-reset="${k}"]`).hidden = !changed;
 }
 function refreshGroups() {
-  GROUPS.forEach(([g]) => { document.querySelector(`[data-greset="${g}"]`).hidden = !SLIDERS.some(x => x[5] === g && state.params[x[0]] !== 0); });
-  const n = SLIDERS.filter(x => state.params[x[0]] !== 0).length;
+  GROUPS.forEach(([g]) => { document.querySelector(`[data-greset="${g}"]`).hidden = !SLIDERS.some(x => x[5] === g && state.params[x[0]] !== dv(x[0])); });
+  const n = SLIDERS.filter(x => state.params[x[0]] !== dv(x[0])).length;
   $('#resetSliders').textContent = n ? `Reset all (${n})` : 'Reset all';
   $('#resetSliders').disabled = !n;
   document.querySelectorAll('[data-finish]').forEach(b => {
@@ -411,21 +481,21 @@ function refreshGroups() {
   });
 }
 function setParam(k, v) { state.params[k] = v; $('#s_' + k).value = v; showSlider(k); }
-function afterChange() { refreshGroups(); markTabs(); schedulePreview(); }
+function afterChange() { refreshGroups(); markTabs(); updateFavBtn(); schedulePreview(); }
 SLIDERS.forEach(([k]) => {
   showSlider(k);
   $('#s_' + k).oninput = e => { state.params[k] = parseFloat(e.target.value); showSlider(k); afterChange(); };
   // double-click a slider to put it back to 0
-  $('#s_' + k).ondblclick = () => { setParam(k, 0); afterChange(); };
+  $('#s_' + k).ondblclick = () => { setParam(k, dv(k)); afterChange(); };
 });
-document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { setParam(b.dataset.reset, 0); afterChange(); });
+document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { setParam(b.dataset.reset, dv(b.dataset.reset)); afterChange(); });
 document.querySelectorAll('[data-greset]').forEach(b => b.onclick = () => {
-  SLIDERS.filter(x => x[5] === b.dataset.greset).forEach(([k]) => setParam(k, 0)); afterChange();
+  SLIDERS.filter(x => x[5] === b.dataset.greset).forEach(([k]) => setParam(k, dv(k))); afterChange();
 });
 document.querySelectorAll('[data-finish]').forEach(b => b.onclick = () => {
   const [gr, vi] = b.dataset.finish.split(',').map(Number); setParam('grain', gr); setParam('vignette', vi); afterChange();
 });
-$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => setParam(k, 0)); afterChange(); };
+$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => setParam(k, dv(k))); afterChange(); };
 refreshGroups();
 $('#lutSelect').onchange = () => { updateFavBtn(); schedulePreview(); };
 
@@ -470,7 +540,7 @@ function markTabs() {
     b.classList.toggle('active', $('#settings').dataset.ptab === g);
     b.setAttribute('aria-selected', $('#settings').dataset.ptab === g);
     b.classList.toggle('changed', g === 'look' ? $('#lutSelect').value !== (state.favorite || '')
-      : SLIDERS.some(x => x[5] === g && state.params[x[0]] !== 0));
+      : SLIDERS.some(x => x[5] === g && state.params[x[0]] !== dv(x[0])));
   });
 }
 let tmr;
@@ -639,7 +709,7 @@ setInterval(() => { if ($('#activity').classList.contains('active')) loadActivit
 
 // ---------- video ----------
 const vs = {list: [], sel: new Set(), cur: null, info: null, t: 0, seq: 0, beforeUrl: null,
-            params: Object.fromEntries(SLIDERS.map(s => [s[0], 0]))};
+            params: ZERO()};
 const mmss = sec => { sec = Math.max(0, Math.round(sec || 0)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
 const durTxt = d => { const m = /^(\d+):(\d+):(\d+)/.exec(d || ''); return m ? mmss(+m[1] * 3600 + +m[2] * 60 + +m[3]) : ''; };
 
@@ -686,7 +756,7 @@ $('#vSliders').innerHTML = GROUPS.map(([g, title, help]) => `
   </div>`).join('');
 function vShow(k) {
   const el = $('#vs_' + k); paintRange(el);
-  $('#vv_' + k).textContent = fmt(k, el.value); $('#vv_' + k).classList.toggle('changed', +el.value !== 0);
+  $('#vv_' + k).textContent = fmt(k, el.value); $('#vv_' + k).classList.toggle('changed', +el.value !== dv(k));
   document.querySelectorAll('[data-vfinish]').forEach(b => { const [gr, vi] = b.dataset.vfinish.split(',').map(Number);
     b.classList.toggle('on', vs.params.grain === gr && vs.params.vignette === vi); });
   markVTabs();
@@ -699,7 +769,7 @@ function markVTabs() {
     const g = b.dataset.vptab;
     b.classList.toggle('active', tab === g); b.setAttribute('aria-selected', tab === g);
     b.classList.toggle('changed', g === 'look' ? $('#vLut').value !== (state.favorite || '')
-      : SLIDERS.some(x => x[5] === g && vs.params[x[0]] !== 0));
+      : SLIDERS.some(x => x[5] === g && vs.params[x[0]] !== dv(x[0])));
   });
 }
 document.querySelectorAll('button[data-vptab]').forEach(b => b.onclick = () => { $('#vSettings').dataset.vptab = b.dataset.vptab; markVTabs(); });
@@ -708,10 +778,10 @@ let vTimer;
 function vChanged(delay = 400) { clearTimeout(vTimer); vTimer = setTimeout(vFrame, delay); }
 SLIDERS.forEach(([k]) => { vShow(k);
   $('#vs_' + k).oninput = e => { vs.params[k] = parseFloat(e.target.value); vShow(k); vChanged(); };
-  $('#vs_' + k).ondblclick = () => { vSet(k, 0); vChanged(); }; });
+  $('#vs_' + k).ondblclick = () => { vSet(k, dv(k)); vChanged(); }; });
 document.querySelectorAll('[data-vfinish]').forEach(b => b.onclick = () => {
   const [gr, vi] = b.dataset.vfinish.split(',').map(Number); vSet('grain', gr); vSet('vignette', vi); vChanged(0); });
-$('#vReset').onclick = () => { SLIDERS.forEach(([k]) => vSet(k, 0)); vChanged(0); };
+$('#vReset').onclick = () => { SLIDERS.forEach(([k]) => vSet(k, dv(k))); vChanged(0); };
 $('#vLut').onchange = () => { markVTabs(); vChanged(0); };
 
 function vQuery(extra = {}) {
@@ -830,8 +900,72 @@ async function loadVideoJobs() {
 }
 setInterval(() => { if ($('#video').classList.contains('active') && vJobsRunning) loadVideoJobs(); }, 2500);
 
+// ---------- favourite page ----------
+// A draft of the favourite; nothing changes until "Save favourite".
+const fav = {lut: null, params: ZERO(), timer: null, seq: 0,
+             dirty() { return this.lut !== null && (this.lut !== state.favorite || !sameParams(this.params, state.favParams)); }};
+$('#favSliders').innerHTML = GROUPS.map(([g, title, help]) => `
+  <div class="group"><div class="group-head"><span class="field-label" title="${esc(help)}">${title}</span></div>
+    ${g === 'film' ? `<div class="finishes">${FINISHES.map(([n, gr, vi]) =>
+      `<button type="button" class="chip" data-ffinish="${gr},${vi}" title="Grain ${gr}, vignette ${vi}">${n}</button>`).join('')}</div>` : ''}
+    ${SLIDERS.filter(x => x[5] === g).map(([k, label, min, max, step, , ends]) => `
+      <div class="slider ${ends ? 'centred' : ''}">
+        <div class="s-head"><label for="fs_${k}">${label}</label><output class="val" id="fv_${k}" for="fs_${k}">${fmt(k, 0)}</output></div>
+        <input type="range" id="fs_${k}" min="${min}" max="${max}" step="${step}" value="0">
+        ${ends ? `<div class="ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}
+      </div>`).join('')}
+    <p class="group-help">${help}</p>
+  </div>`).join('');
+function fShow(k) {
+  const el = $('#fs_' + k); el.value = fav.params[k]; paintRange(el);
+  $('#fv_' + k).textContent = fmt(k, el.value); $('#fv_' + k).classList.toggle('changed', +el.value !== 0);
+}
+function favState() {
+  const d = fav.dirty();
+  $('#favSave').disabled = !d || !fav.lut; $('#favRevert').disabled = !d;
+  $('#favStatus').textContent = d ? 'Not saved yet' : 'Saved · in use';
+  $('#favStatus').classList.toggle('unsaved', d);
+  document.querySelectorAll('[data-ffinish]').forEach(b => { const [gr, vi] = b.dataset.ffinish.split(',').map(Number);
+    b.classList.toggle('on', fav.params.grain === gr && fav.params.vignette === vi); });
+}
+function renderFavLooks() {
+  $('#favLooks').innerHTML = state.luts.map(l => `<button type="button" role="radio" aria-checked="${l.id === fav.lut}"
+      class="look ${l.id === fav.lut ? 'on' : ''}" data-flook="${esc(l.id)}"><span class="nm">${esc(l.name)}</span>
+      ${l.id === state.favorite ? '<span class="fv" title="Saved favourite">★</span>' : ''}
+      ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
+  document.querySelectorAll('[data-flook]').forEach(b => b.onclick = () => { fav.lut = b.dataset.flook; renderFavLooks(); favChanged(); });
+}
+function favChanged() { favState(); clearTimeout(fav.timer); fav.timer = setTimeout(favPreview, 350); }
+function favPreview() {
+  const a = state.assets.find(x => x.id === state.current) || state.assets[0], img = $('#favImg');
+  if (!a) { img.removeAttribute('src'); $('#favSpin').style.display = 'none';
+    $('#favPrevNote').textContent = 'Put a picture in the manual album to see a preview here.'; return; }
+  $('#favPrevNote').textContent = 'Preview on ' + a.name;
+  const url = `/api/preview/${a.id}?` + new URLSearchParams({size: 1200, lut: fav.lut || '', before: 0, ...fav.params});
+  const seq = ++fav.seq; $('#favSpin').textContent = 'Rendering…'; $('#favSpin').style.display = 'block';
+  const tmp = new Image();
+  tmp.onload = () => { if (seq === fav.seq) { img.src = url; $('#favSpin').style.display = 'none'; } };
+  tmp.onerror = () => { if (seq === fav.seq) $('#favSpin').textContent = 'Preview failed'; };
+  tmp.src = url;
+}
+async function openFavPage() {
+  if (!state.luts.length) await loadLuts();
+  if (!state.assets.length) await loadManual();
+  fav.lut = state.favorite; fav.params = {...state.favParams};
+  renderFavLooks(); SLIDERS.forEach(([k]) => fShow(k)); favState(); favPreview();
+}
+SLIDERS.forEach(([k]) => {
+  $('#fs_' + k).oninput = e => { fav.params[k] = parseFloat(e.target.value); fShow(k); favChanged(); };
+  $('#fs_' + k).ondblclick = () => { fav.params[k] = 0; fShow(k); favChanged(); };
+});
+document.querySelectorAll('[data-ffinish]').forEach(b => b.onclick = () => {
+  const [gr, vi] = b.dataset.ffinish.split(',').map(Number); fav.params.grain = gr; fav.params.vignette = vi;
+  fShow('grain'); fShow('vignette'); favChanged(); });
+$('#favRevert').onclick = () => openFavPage();
+$('#favSave').onclick = e => busy(e.currentTarget, () => saveFavourite(fav.lut, {...fav.params})).then(favState);
+
 // ---------- start ----------
-(async () => { await loadStatus(); await loadLuts(); loadManual(); })();
+(async () => { await loadStatus(); await loadLuts(); syncDefaults({}, true); loadManual(); })();
 </script>
 </body>
 </html>

@@ -4,7 +4,7 @@ A small self-hosted add-on for [Immich](https://immich.app) that gives your RAW 
 warm film / disposable-camera look.
 
 * **Automatic:** drop pictures into the album **"To Be Processed (Auto)"**. Every few minutes
-  LUT Studio develops them with your **favourite LUT** and puts the JPEG into an album named after
+  LUT Studio develops them with your **favourite settings** (look plus grain, vignette, exposure and colour) and puts the JPEG into an album named after
   the day the photo was taken (for example `2026-12-14`).
 * **Manual:** drop pictures into **"To Be Processed (Manual)"** and work on them in the web page.
   You can pick a LUT, set exposure, white balance, grain and vignette with sliders, and drag a
@@ -75,8 +75,9 @@ behind a public reverse proxy.
 |---|---|
 | **Manual** | Thumbnails of the manual album. Click one to open the editor: drag the line across the picture to compare before and after, pick a look, and adjust Light, Colour and Film finish. Tick several pictures to process them all with the current settings. |
 | **Video** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
-| **Compare** | A grid of your pictures × every LUT, to help you choose a favourite. Click ★ to make one the favourite. |
-| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). ★ = used for automatic runs. |
+| **Favourite** | The favourite settings: a look plus Light, Colour and Film finish (grain, vignette). They are used for everything in the auto album (photos and videos) and are the starting values of the photo and video editors, so changing the favourite changes the defaults. A preview shows them on a picture from the manual album; nothing changes until **Save favourite**. In the photo editor, **★ Save as favourite** saves the current look and sliders the same way. |
+| **Compare** | A grid of your pictures × every LUT, to help you choose a favourite. Click ★ to make that look the favourite (the other favourite settings stay). |
+| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). ★ = the favourite look (changing it keeps the favourite's grain and other settings). |
 | **History** | Everything processed. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. |
 | **Activity** | Connection status, pause/resume automatic processing, "check now", and the log. |
 
@@ -89,7 +90,7 @@ Amber Night 800, Warm Mono 400. These are original looks made for this tool.
 * RAWs get a *neutral* conversion: the camera's white balance and no automatic brightening, so
   every picture keeps its own character. If everything comes out too dark, set
   `BASE_EXPOSURE_EV=0.5` in `.env` and run `./update.sh`.
-* Automatic runs use the LUT only for now. The sliders are for manual runs.
+* Automatic runs use the whole favourite: look and sliders. **Reset** in the editors goes back to the favourite's values.
 * Each picture is processed only once. Use **Undo** to redo it.
 * JPEGs and HEICs (e.g. from a phone) work too, but RAW gives the best results.
 * In the editor, tap or click anywhere on the picture to move the before/after line there; double-click

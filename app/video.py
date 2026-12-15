@@ -403,7 +403,8 @@ def auto_pass(job):
         if job.get("cancel"):
             break
         try:
-            process_video(a["id"], fav, {}, "auto", album_id, job)  # LUT only, like photos
+            process_video(a["id"], fav, processing.clean_params(db.get_setting("favorite_params")),
+                          "auto", album_id, job)  # whole favourite, like photos
         except Exception as e:
             if job.get("cancel"):
                 break
