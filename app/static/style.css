@@ -379,3 +379,63 @@ body.editing #toasts { bottom: auto; top: calc(60px + env(safe-area-inset-top));
 }
 body.editing .settings, body.editing .settings .group, body.editing .looks { min-width: 0; max-width: 100%; }
 body.editing .settings { width: 100%; align-self: stretch; }
+
+/* ---------- video ---------- */
+.vauto { margin: -4px 0 6px; font-size: 13.5px; color: var(--muted); }
+.vtile .dur { position: absolute; z-index: 1; left: 8px; bottom: 52px; background: #000b; color: #fff; font-size: 11.5px;
+  padding: 2px 7px; border-radius: 999px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.veditor .vtop { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.veditor .vname { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vstage { position: relative; background: #0b0907; border-radius: var(--radius); overflow: hidden; min-height: 220px;
+  display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); }
+.vstage img, .vstage video { display: block; max-width: 100%; max-height: 68vh; width: auto; height: auto; }
+.vstage img:not([src]) { display: none; }
+.vlabel { position: absolute; top: 10px; left: 10px; padding: 3px 9px; border-radius: 999px; background: #000a; font-size: 12px; color: var(--text); }
+.vtime { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.vtime input { flex: 1; }
+.vtime output { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); min-width: 38px; text-align: right; }
+.vbtns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.vbtns #vHold { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.vsettings select { width: 100%; }
+.editor-actions #vRender { flex: 1; }
+.job .jr { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 900px) {
+  /* Phones/tablets: keep the frame in view while scrolling through the sliders. */
+  .veditor .vstage-wrap { position: sticky; top: var(--header-h, 60px); z-index: 5; background: var(--bg); padding-bottom: 8px; }
+  .vstage img, .vstage video { max-height: 38vh; }
+  .vstage { min-height: 160px; }
+}
+
+/* ---------- full-screen video editor on phones (body.vediting, set from JS) ---------- */
+body.vediting { overflow: hidden; }
+body.vediting #vEditor { position: fixed; inset: 0; z-index: 30; margin: 0; padding: 0; border: 0; gap: 0;
+  display: flex !important; flex-direction: column; background: var(--bg); }
+body.vediting .vstage-wrap { position: static; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px 4px; }
+body.vediting .vtop { margin: 0 -8px 6px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line); background: #1a1511; }
+body.vediting .vname { text-align: right; }
+body.vediting .vstage { flex: 1; min-height: 0; border-radius: 10px; }
+body.vediting .vstage img, body.vediting .vstage video { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
+body.vediting .vtime { margin-top: 6px; }
+body.vediting .vbtns { margin-top: 4px; flex-wrap: nowrap; }
+body.vediting .vbtns button { flex: 1; }
+body.vediting #vMeta, body.vediting .vsettings .hint { display: none; }
+body.vediting .vsettings { flex: none; position: static; border-radius: 16px 16px 0 0; border-bottom: 0; box-shadow: 0 -10px 30px #0009;
+  padding: 0 12px calc(10px + env(safe-area-inset-bottom)); width: 100%; min-width: 0; align-self: stretch; }
+body.vediting .vptabs { display: flex; }
+body.vediting .vsettings .group { display: none; border: 0; padding: 8px 0 0; height: 150px; overflow-y: auto; }
+body.vediting .vsettings[data-vptab=look] .group[data-vgroup=look],
+body.vediting .vsettings[data-vptab=light] .group[data-vgroup=light],
+body.vediting .vsettings[data-vptab=colour] .group[data-vgroup=colour],
+body.vediting .vsettings[data-vptab=film] .group[data-vgroup=film] { display: block; }
+body.vediting .vsettings .slider { margin: 6px 0 2px; }
+body.vediting .vsettings .finishes { flex-wrap: nowrap; overflow-x: auto; }
+body.vediting .vsettings .editor-actions { margin-top: 8px; }
+body.vediting #toasts { bottom: auto; top: calc(60px + env(safe-area-inset-top)); }
+/* phone held sideways: video left, settings right */
+@media (max-height: 500px) and (pointer: coarse) {
+  body.vediting #vEditor { display: grid !important; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); }
+  body.vediting .vtop { padding-top: 6px; padding-bottom: 6px; }
+  body.vediting .vsettings { border-radius: 0; border-left: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; }
+  body.vediting .vsettings .group { height: auto; flex: 1; }
+}

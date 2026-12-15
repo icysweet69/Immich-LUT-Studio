@@ -50,5 +50,16 @@ BUILTIN_LUT_DIR = _env(
 )
 CACHE_MAX_FILES = int(_env("CACHE_MAX_FILES", "40"))
 
-for _d in (DATA_DIR, USER_LUT_DIR, CACHE_DIR):
+# Videos (ffmpeg, CPU only). Originals are cached in VIDEO_DIR/cache while you
+# edit; renders are written to VIDEO_DIR/work (on disk, not in RAM).
+VIDEO_DIR = os.path.join(DATA_DIR, "video")
+VIDEO_CODEC = _env("VIDEO_CODEC", "h264").lower()      # h264 (plays everywhere) or hevc (smaller, slower)
+VIDEO_CRF = int(_env("VIDEO_CRF", "18"))                 # lower = better quality, bigger file
+VIDEO_PRESET = _env("VIDEO_PRESET", "medium")            # x264/x265 speed: veryfast ... slow
+VIDEO_THREADS = int(_env("VIDEO_THREADS", "0"))          # 0 = all cores (ffmpeg runs at low priority)
+# HDR (iPhone HLG/Dolby Vision, PQ) is tone-mapped to normal video. Lower = brighter result.
+VIDEO_HDR_NPL = int(_env("VIDEO_HDR_NPL", "80"))
+VIDEO_CACHE_MAX = int(_env("VIDEO_CACHE_MAX", "3"))      # originals kept for previews
+
+for _d in (DATA_DIR, USER_LUT_DIR, CACHE_DIR, VIDEO_DIR):
     os.makedirs(_d, exist_ok=True)

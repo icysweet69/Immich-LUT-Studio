@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, config, db, luts, worker
+from . import __version__, config, db, luts, video, worker
 from .immich import UUID_RE, client
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -70,8 +70,12 @@ def startup():
         default = "builtin:Disposable Flash.cube"
         if ids:
             db.set_setting("favorite_lut", default if default in ids else ids[0])
+    v = video.ffmpeg_version()
+    db.log(f"Video support: ffmpeg {v}" if v else "Video support is NOT available (ffmpeg missing).",
+           "info" if v else "error")
     worker.clear_cache()
     worker.start()
+    video.start()
 
 
 # ---------------- login ----------------
@@ -183,6 +187,7 @@ def status():
         "manual_album": config.MANUAL_ALBUM,
         "poll_seconds": config.POLL_SECONDS,
         **worker.state(),
+        **video.state(),
     }
 
 
@@ -339,4 +344,99 @@ def lut_delete(lut_id: str):
         luts.delete_user(lut_id)
     except (ValueError, FileNotFoundError) as e:
         raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+# ---------------- videos ----------------
+def _video_errors(fn):
+    try:
+        return fn()
+    except worker.OutOfScope as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        db.log(f"Video preview failed: {e}", "error")
+        raise HTTPException(502, f"Video preview failed: {e}")
+
+
+@app.get("/api/videos/{which}")
+def video_album(which: str):
+    if which not in ("auto", "manual"):
+        raise HTTPException(404)
+    name = config.AUTO_ALBUM if which == "auto" else config.MANUAL_ALBUM
+    try:
+        assets = client.album_assets(client.ensure_album(name))
+    except Exception as e:
+        raise HTTPException(502, f"Immich: {e}")
+    done = db.processed_ids()
+    return [{
+        "id": a["id"],
+        "name": a.get("originalFileName"),
+        "date": (a.get("localDateTime") or a.get("fileCreatedAt") or "")[:10],
+        "duration": a.get("duration"),
+        "processed": a["id"] in done,
+    } for a in assets if video.is_video(a)]
+
+
+@app.get("/api/video/info/{asset_id}")
+def video_info(asset_id: str):
+    _check_id(asset_id)
+    i = _video_errors(lambda: video.info(asset_id))
+    return {k: i[k] for k in ("width", "height", "duration", "hdr", "codec", "fps", "audio")}
+
+
+def _vparams(exposure, temp, tint, grain, vignette):
+    return {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette}
+
+
+@app.get("/api/video/frame/{asset_id}")
+def video_frame(asset_id: str, t: float = 0, lut: str = "", exposure: float = 0, temp: float = 0,
+                tint: float = 0, grain: float = 0, vignette: float = 0, size: int = 1200,
+                before: bool = False):
+    _check_id(asset_id)
+    size = max(200, min(1600, size))
+    params = _vparams(exposure, temp, tint, grain, vignette)
+    data = _video_errors(lambda: video.preview_frame(asset_id, t, lut or None, params, size, before))
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/video/clip/{asset_id}")
+def video_clip(asset_id: str, t: float = 0, lut: str = "", exposure: float = 0, temp: float = 0,
+               tint: float = 0, grain: float = 0, vignette: float = 0):
+    _check_id(asset_id)
+    params = _vparams(exposure, temp, tint, grain, vignette)
+    data = _video_errors(lambda: video.preview_clip(asset_id, t, lut or None, params))
+    return Response(data, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/video/process")
+def video_process(body: ProcessBody):
+    for a in body.asset_ids:
+        _check_id(a)
+    if not body.asset_ids:
+        raise HTTPException(400, "No videos selected")
+    try:
+        manual = worker.input_scope(fresh=True)["manual"]
+    except Exception as e:
+        raise HTTPException(502, f"Immich: {e}")
+    outside = [a for a in body.asset_ids if a not in manual]
+    if outside:
+        db.log(f"Refused to process {len(outside)} video(s) that are not in "
+               f"'{config.MANUAL_ALBUM}'", "warning")
+        raise HTTPException(403, f"{len(outside)} video(s) are not in '{config.MANUAL_ALBUM}'")
+    return video.submit(body.asset_ids, body.lut, body.params)
+
+
+@app.post("/api/video/cancel/{job_id}")
+def video_cancel(job_id: str):
+    if not video.cancel(job_id):
+        raise HTTPException(404, "No running video job with that id")
+    return {"ok": True}
+
+
+@app.post("/api/video/auto")
+def video_auto(body: Toggle):
+    db.set_setting("auto_video", body.enabled)
+    db.log(f"Automatic video processing {'enabled' if body.enabled else 'paused'}")
     return {"ok": True}

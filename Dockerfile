@@ -5,7 +5,7 @@ LABEL org.opencontainers.image.title="immich-lut-studio" \
       org.opencontainers.image.version="${APP_VERSION}"
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libimage-exiftool-perl \
+ && apt-get install -y --no-install-recommends libimage-exiftool-perl ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
