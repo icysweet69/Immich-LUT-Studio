@@ -224,6 +224,7 @@ def auto_pass():
     if not db.get_setting("auto_enabled", True):
         return
     fav = db.get_setting("favorite_lut")
+    fav_params = processing.clean_params(db.get_setting("favorite_params"))
     album_id = client.ensure_album(config.AUTO_ALBUM)
     assets = [a for a in client.album_assets(album_id) if _is_image(a)]
     done = db.processed_ids()
@@ -236,13 +237,13 @@ def auto_pass():
         return
     if not fav:
         db.log(f"{len(todo)} picture(s) waiting in '{config.AUTO_ALBUM}', "
-               "but no favourite LUT is set. Star one on the LUTs page.", "warning")
+               "but no favourite LUT is set. Set one on the Favourite page.", "warning")
         return
     db.log(f"Auto run: {len(todo)} new picture(s) in '{config.AUTO_ALBUM}'")
     for a in todo:
         try:
-            # Automatic runs use the LUT only (no sliders), for now.
-            process_asset(a["id"], fav, {}, "auto", album_id)
+            # Automatic runs use the whole saved favourite (LUT + sliders).
+            process_asset(a["id"], fav, fav_params, "auto", album_id)
         except Exception as e:
             db.log(f"Auto: failed on {a.get('originalFileName', a['id'])}: {e}", "error")
 

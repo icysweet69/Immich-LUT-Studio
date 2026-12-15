@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, config, db, luts, video, worker
+from . import __version__, config, db, luts, processing, video, worker
 from .immich import UUID_RE, client
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -183,6 +183,7 @@ def status():
         "immich_ok": ok,
         "auto_enabled": db.get_setting("auto_enabled", True),
         "favorite_lut": db.get_setting("favorite_lut"),
+        "favorite_params": processing.clean_params(db.get_setting("favorite_params")),
         "auto_album": config.AUTO_ALBUM,
         "manual_album": config.MANUAL_ALBUM,
         "poll_seconds": config.POLL_SECONDS,
@@ -323,6 +324,32 @@ def lut_favorite(body: Fav):
     db.set_setting("favorite_lut", body.id)
     db.log(f"Favourite LUT is now '{body.id.split(':', 1)[1]}'")
     return {"ok": True}
+
+
+@app.get("/api/favorite")
+def favorite_get():
+    return {"lut": db.get_setting("favorite_lut"),
+            "params": processing.clean_params(db.get_setting("favorite_params"))}
+
+
+class Favorite(BaseModel):
+    lut: str
+    params: dict = {}
+
+
+@app.post("/api/favorite")
+def favorite_set(body: Favorite):
+    """Save the whole favourite: LUT + sliders. Used for automatic runs and as the editor defaults."""
+    try:
+        luts.load(body.lut)
+    except Exception:
+        raise HTTPException(404, "Unknown LUT")
+    params = processing.clean_params(body.params)
+    db.set_setting("favorite_lut", body.lut)
+    db.set_setting("favorite_params", params)
+    extras = ", ".join(f"{k} {v:g}" for k, v in params.items() if v) or "no extra settings"
+    db.log(f"Favourite saved: '{body.lut.split(':', 1)[1]}' with {extras}")
+    return favorite_get()
 
 
 @app.post("/api/luts/upload")
