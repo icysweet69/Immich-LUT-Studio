@@ -48,7 +48,11 @@
     <div class="grid" id="manualGrid"></div>
 
     <div class="editor" id="editor" style="display:none">
-      <div>
+      <div class="ed-top">
+        <button class="ghost small" id="closeEditor" aria-label="Back to the album">‹ Album</button>
+        <span class="ed-name" id="edTopName"></span>
+      </div>
+      <div class="stage" id="stage">
         <div class="compare" id="compareBox">
           <img id="afterImg" alt="after">
           <img id="beforeImg" class="before" alt="before">
@@ -61,8 +65,14 @@
         <p class="muted" id="editName"></p>
         <p class="drag-hint">Drag the line across the picture to compare.</p>
       </div>
-      <div class="panel settings">
-        <div class="group">
+      <div class="panel settings" id="settings" data-ptab="look">
+        <div class="ptabs" role="tablist" aria-label="Settings">
+          <button type="button" role="tab" data-ptab="look">Look</button>
+          <button type="button" role="tab" data-ptab="light">Light</button>
+          <button type="button" role="tab" data-ptab="colour">Colour</button>
+          <button type="button" role="tab" data-ptab="film">Film</button>
+        </div>
+        <div class="group" data-group="look">
           <div class="group-head"><span class="field-label">Look</span>
             <button class="fav-toggle" id="favBtn" title="Use this look for the automatic album"><span class="star-ico">★</span> <span id="favTxt">Make favourite</span></button></div>
           <select id="lutSelect" class="sr-only" aria-label="Look"></select>
@@ -227,6 +237,7 @@ async function loadLuts() {
   sel.value = keep && state.luts.some(l => l.id === keep) ? keep : (state.favorite || '');
   renderLooks();
   updateFavBtn();
+  if (typeof markTabs === 'function') markTabs();
   $('#lutTable').innerHTML = state.luts.map(l => `<tr class="${l.favorite ? 'fav' : ''}">
     <td class="star-cell"><button class="star ${l.favorite ? 'on' : ''}" data-fav="${esc(l.id)}" title="Use for automatic processing">★</button></td>
     <td class="name">${esc(l.name)}</td><td><span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span></td>
@@ -251,7 +262,7 @@ function renderLooks() {
       <span class="nm">${esc(l.name)}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Favourite (automatic album)">★</span>' : ''}
       ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
   document.querySelectorAll('#lookList .look').forEach(b => b.onclick = () => {
-    $('#lutSelect').value = b.dataset.look; renderLooks(); updateFavBtn(); schedulePreview();
+    $('#lutSelect').value = b.dataset.look; renderLooks(); updateFavBtn(); markTabs(); schedulePreview();
   });
 }
 function updateFavBtn() {
@@ -340,7 +351,7 @@ function refreshGroups() {
   });
 }
 function setParam(k, v) { state.params[k] = v; $('#s_' + k).value = v; showSlider(k); }
-function afterChange() { refreshGroups(); schedulePreview(); }
+function afterChange() { refreshGroups(); markTabs(); schedulePreview(); }
 SLIDERS.forEach(([k]) => {
   showSlider(k);
   $('#s_' + k).oninput = e => { state.params[k] = parseFloat(e.target.value); showSlider(k); afterChange(); };
@@ -367,13 +378,40 @@ function openEditor(id) {
   document.querySelectorAll('#manualGrid .tile').forEach(t => t.classList.toggle('current', t.dataset.id === id));
   $('#editor').style.display = 'grid';
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
+  $('#edTopName').textContent = a.name + (a.processed ? ' · already processed' : '');
+  if (phoneEditor()) {
+    if (!document.body.classList.contains('editing')) history.pushState({editor: 1}, '');
+    document.body.classList.add('editing');
+  }
   $('#processOne').disabled = a.processed;
   setSplit(50);
   $('#afterImg').removeAttribute('src'); $('#beforeImg').removeAttribute('src');
   $('#compareBox').classList.remove('ready'); fitPreview();
   loadImage($('#beforeImg'), previewUrl(id, 1200, '', true), 'before');
   schedulePreview(0);
-  $('#editor').scrollIntoView({behavior: 'smooth'});
+  if (!phoneEditor()) $('#editor').scrollIntoView({behavior: 'smooth'});
+}
+// On phones the editor is a full-screen view: picture on top, settings in tabs below, no page scrolling.
+const PHONE_MQ = window.matchMedia('(max-width: 700px), (max-height: 500px) and (pointer: coarse)');
+const phoneEditor = () => PHONE_MQ.matches;
+function closeEditor() {
+  document.body.classList.remove('editing');
+  $('#editor').style.display = 'none';
+  document.querySelector(`#manualGrid .tile[data-id="${state.current}"]`)?.scrollIntoView({block: 'center'});
+}
+$('#closeEditor').onclick = () => { if (history.state && history.state.editor) history.back(); else closeEditor(); };
+PHONE_MQ.addEventListener?.('change', () => { if (!phoneEditor() && document.body.classList.contains('editing')) { document.body.classList.remove('editing'); fitPreview(); } });
+window.addEventListener('popstate', () => { if (document.body.classList.contains('editing')) closeEditor(); });
+document.querySelectorAll('.ptabs [data-ptab]').forEach(b => b.onclick = () => { $('#settings').dataset.ptab = b.dataset.ptab; markTabs(); });
+// Highlight the active settings tab and mark tabs whose settings are changed.
+function markTabs() {
+  document.querySelectorAll('.ptabs [data-ptab]').forEach(b => {
+    const g = b.dataset.ptab;
+    b.classList.toggle('active', $('#settings').dataset.ptab === g);
+    b.setAttribute('aria-selected', $('#settings').dataset.ptab === g);
+    b.classList.toggle('changed', g === 'look' ? $('#lutSelect').value !== (state.favorite || '')
+      : SLIDERS.some(x => x[5] === g && state.params[x[0]] !== 0));
+  });
 }
 let tmr;
 function schedulePreview(delay = 350) {
@@ -453,6 +491,12 @@ setSplit();
 // Fit the preview into the browser window: the picture may be at most as tall as
 // the visible area below the sticky header, minus room for the file name below it.
 function fitPreview() {
+  if (document.body.classList.contains('editing')) {
+    // full-screen phone editor: the picture may fill the stage area
+    const st = $('#stage');
+    document.documentElement.style.setProperty('--preview-max-h', Math.max(120, st.clientHeight - 12) + 'px');
+    return;
+  }
   const header = document.querySelector('header');
   const hh = header ? header.offsetHeight : 0;
   const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
@@ -464,11 +508,12 @@ window.addEventListener('resize', fitPreview);
 window.addEventListener('orientationchange', fitPreview);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', fitPreview);
 fitPreview();
+if (window.ResizeObserver) new ResizeObserver(fitPreview).observe($('#stage'));
 $('#afterImg').addEventListener('load', () => {
   const box = $('#compareBox'), first = !box.classList.contains('ready');
   box.classList.add('ready');
   // The page grows once the first picture arrives: bring the whole preview into view.
-  if (first && box.getBoundingClientRect().bottom > (window.visualViewport ? window.visualViewport.height : window.innerHeight))
+  if (first && !phoneEditor() && box.getBoundingClientRect().bottom > (window.visualViewport ? window.visualViewport.height : window.innerHeight))
     $('#editor').scrollIntoView({behavior: 'smooth'});
 });
 
