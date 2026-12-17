@@ -12,7 +12,7 @@ from collections import OrderedDict
 from datetime import datetime
 
 from . import config, db, look, luts, processing, recipes
-from .immich import OUTPUT_DEVICE_ID, client
+from .immich import OUTPUT_DEVICE_ID, UUID_RE, client
 
 _jobs = OrderedDict()
 _jobs_lock = threading.Lock()
@@ -85,7 +85,9 @@ def album_name_for(asset):
 
 
 def _cache_path(asset_id):
-    return os.path.join(config.CACHE_DIR, asset_id)
+    if not UUID_RE.fullmatch(asset_id):
+        raise ValueError("Bad asset id")
+    return config.safe_join(config.CACHE_DIR, asset_id)
 
 
 def fetch_original(asset_id):
@@ -115,7 +117,7 @@ def fetch_original(asset_id):
 def drop_cached(asset_id):
     try:
         os.remove(_cache_path(asset_id))
-    except OSError:
+    except (OSError, ValueError):
         pass
     with _preview_lock:
         _previews.pop(asset_id, None)
