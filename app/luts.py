@@ -6,7 +6,7 @@ import threading
 import numpy as np
 from PIL import Image
 
-from . import config, db
+from . import config, db, lutconvert
 
 _cache = {}
 _cache_lock = threading.Lock()
@@ -87,6 +87,165 @@ def load(lut_id):
     return lut
 
 
+# ---------------- per-LUT settings (input type, EV, strength) ----------------
+# Stored in the settings table as "lut_meta": {lut_id: {"input", "ev", "strength"}}.
+# A LUT without an entry is a normal LUT at 100 % strength, exactly as before 0.6.0.
+ORIG_DIR = os.path.join(config.USER_LUT_DIR, "originals")
+_meta_lock = threading.Lock()
+
+
+def _all_meta():
+    return db.get_setting("lut_meta", {}) or {}
+
+
+def get_meta(lut_id):
+    m = dict(_all_meta().get(lut_id) or {})
+    kind = m.get("input") if m.get("input") in lutconvert.INPUT_TYPES else "normal"
+    try:
+        strength = float(m.get("strength", 100 if kind == "normal" else 70))
+    except (TypeError, ValueError):
+        strength = 100.0
+    return {"input": kind, "ev": lutconvert.clean_ev(m.get("ev", 0)),
+            "strength": min(100.0, max(0.0, strength))}
+
+
+def set_meta(lut_id, **changes):
+    with _meta_lock:
+        allm = _all_meta()
+        m = get_meta(lut_id)
+        m.update({k: v for k, v in changes.items() if v is not None})
+        allm[lut_id] = m
+        db.set_setting("lut_meta", allm)
+    return m
+
+
+def drop_meta(lut_id):
+    with _meta_lock:
+        allm = _all_meta()
+        if allm.pop(lut_id, None) is not None:
+            db.set_setting("lut_meta", allm)
+
+
+def default_strength(lut_id):
+    return get_meta(lut_id)["strength"] if lut_id else 100.0
+
+
+def with_strength(lut_id, params):
+    """Fill in the LUT's saved default strength when the caller did not choose one."""
+    p = dict(params or {})
+    if lut_id and p.get("strength") is None:
+        p["strength"] = default_strength(lut_id)
+    return p
+
+
+def _orig_path(name):
+    return os.path.join(ORIG_DIR, name)
+
+
+def original_path(lut_id):
+    """The untouched upload of a user .cube (for converting again without re-uploading)."""
+    path = _path_for(lut_id)
+    name = os.path.basename(path)
+    orig = _orig_path(name)
+    return orig if os.path.isfile(orig) else path
+
+
+def convertible(lut_id):
+    return lut_id.startswith("user:") and lut_id.lower().endswith(".cube")
+
+
+def read_original(lut_id):
+    if not convertible(lut_id):
+        raise ValueError("Only uploaded .cube LUTs can change their input type")
+    if not os.path.isfile(_orig_path(os.path.basename(_path_for(lut_id)))) \
+            and get_meta(lut_id)["input"] != "normal":
+        raise ValueError("The original of this LUT is missing; upload it again")
+    try:
+        return lutconvert.read_source(original_path(lut_id))
+    except lutconvert.CubeError as e:
+        raise ValueError(f"Cannot read this .cube: {e}")
+
+
+def _write_atomic(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def apply_input_type(lut_id, kind, ev=None, strength=None):
+    """(Re)build the served LUT from the kept original. Never stacks conversions."""
+    if kind not in lutconvert.INPUT_TYPES:
+        raise ValueError("Unknown input type")
+    if not convertible(lut_id):
+        raise ValueError("Only uploaded .cube LUTs can change their input type")
+    path = _path_for(lut_id)
+    if not os.path.isfile(_orig_path(os.path.basename(path))):
+        if not os.path.isfile(path):
+            raise ValueError("Unknown LUT")
+        if get_meta(lut_id)["input"] != "normal":  # never treat a converted file as the original
+            raise ValueError("The original of this LUT is missing; upload it again")
+    src = None if (kind == "normal" and _readable(original_path(lut_id))) else read_original(lut_id)
+    name = os.path.basename(path)
+    os.makedirs(ORIG_DIR, exist_ok=True)
+    orig = _orig_path(name)
+    if not os.path.isfile(orig):  # first change: keep the current (unconverted) file as the original
+        with open(path, "rb") as f:
+            _write_atomic(orig, f.read())
+    old = get_meta(lut_id)
+    if kind == "normal":
+        ev = 0.0
+        if src is None:
+            with open(orig, "rb") as f:
+                data = f.read()  # unchanged
+        else:
+            data = lutconvert.cube_text(lutconvert.convert(src, "normal"), name, "normal", 0.0).encode()
+    else:
+        ev = lutconvert.default_ev(src, kind) if ev is None else lutconvert.clean_ev(ev)
+        table = lutconvert.convert(src, kind, ev)
+        data = lutconvert.cube_text(table, name, kind, ev).encode()
+    _write_atomic(path, data)
+    with _cache_lock:
+        _cache.pop(lut_id, None)
+    if strength is None and old["input"] != kind and (kind == "normal") != (old["input"] == "normal"):
+        strength = 100.0 if kind == "normal" else 70.0
+    return set_meta(lut_id, input=kind, ev=ev,
+                    strength=None if strength is None else min(100.0, max(0.0, float(strength))))
+
+
+_trial_cache = {}
+
+
+def trial_lut(lut_id, kind, ev):
+    """A converted LUT in memory, for live previews (nothing is written)."""
+    ev = lutconvert.clean_ev(ev)
+    if kind not in lutconvert.INPUT_TYPES:
+        raise ValueError("Unknown input type")
+    if not convertible(lut_id):
+        if kind == "normal":
+            return load(lut_id)  # built-in / HaldCLUT: only the strength can change
+        raise ValueError("Only uploaded .cube LUTs can change their input type")
+    orig = original_path(lut_id)
+    if orig == _path_for(lut_id) and get_meta(lut_id)["input"] != "normal":
+        raise ValueError("The original of this LUT is missing; upload it again")
+    key = (lut_id, kind, ev, os.path.getmtime(orig))
+    with _cache_lock:
+        if key in _trial_cache:
+            return _trial_cache[key]
+    if kind == "normal" and _readable(orig):
+        lut = load_cube(orig)  # exactly what a normal LUT gives
+    else:
+        src = read_original(lut_id)
+        table = lutconvert.convert(src, kind, 0.0 if kind == "normal" else ev).astype(np.float32)
+        n = lutconvert.GRID
+        lut = Lut(table.reshape(n, n, n, 3))
+    with _cache_lock:
+        if len(_trial_cache) > 8:
+            _trial_cache.pop(next(iter(_trial_cache)))
+        _trial_cache[key] = lut
+    return lut
+
+
 def list_luts():
     fav = db.get_setting("favorite_lut")
     out = []
@@ -96,35 +255,98 @@ def list_luts():
         for name in sorted(os.listdir(folder)):
             if name.lower().endswith((".cube", ".png")):
                 lut_id = f"{source}:{name}"
+                m = get_meta(lut_id)
                 out.append({
                     "id": lut_id,
                     "name": os.path.splitext(name)[0],
                     "source": source,
                     "favorite": lut_id == fav,
+                    "input": m["input"],
+                    "ev": m["ev"],
+                    "strength": m["strength"],
+                    "convertible": convertible(lut_id),
                 })
     return out
 
 
-def save_upload(filename, data):
+def safe_name(filename):
     name = SAFE_NAME.sub("_", os.path.basename(filename or "lut.cube")).strip() or "lut.cube"
     if not name.lower().endswith((".cube", ".png")):
         raise ValueError("Only .cube or HaldCLUT .png files are supported")
+    return name
+
+
+def inspect_upload(filename, data):
+    """Check a file before upload: can it be read, and may it be a log LUT?"""
+    name = safe_name(filename)
+    if name.lower().endswith(".png"):
+        return {"name": name, "cube": False, "hint": None}
+    try:
+        src = lutconvert.parse_cube(data.decode("utf-8", errors="replace"))
+    except lutconvert.CubeError as e:
+        raise ValueError(f"Cannot read this .cube: {e}")
+    comments = src.comments + ([src.title] if src.title else [])
+    return {"name": name, "cube": True, "hint": lutconvert.log_hint(name, comments),
+            "size": src.size3, "shaper": src.lut1 is not None}
+
+
+def save_upload(filename, data, kind="normal", ev=None):
+    """Store an upload. Normal LUTs are stored unchanged (as before 0.6.0); log LUTs are
+    converted once. The untouched upload of a .cube is always kept in luts/originals/."""
+    name = safe_name(filename)
+    if kind not in lutconvert.INPUT_TYPES:
+        raise ValueError("Unknown input type")
+    lut_id = f"user:{name}"
     dest = os.path.join(config.USER_LUT_DIR, name)
     tmp = dest + ".upload"
     with open(tmp, "wb") as f:
         f.write(data)
     try:
-        (load_hald if name.lower().endswith(".png") else load_cube)(tmp)
+        if name.lower().endswith(".png"):
+            if kind != "normal":
+                raise ValueError("Only .cube LUTs can be converted from log")
+            load_hald(tmp)
+            os.replace(tmp, dest)
+            drop_meta(lut_id)
+        else:
+            readable = _readable(tmp)
+            if kind != "normal" or not readable:
+                try:
+                    lutconvert.read_source(tmp)  # clear message if it cannot be parsed
+                except lutconvert.CubeError as e:
+                    raise ValueError(f"Cannot read this .cube: {e}")
+            os.makedirs(ORIG_DIR, exist_ok=True)
+            os.replace(tmp, _orig_path(name))
+            drop_meta(lut_id)
+            if kind == "normal" and readable:
+                with open(_orig_path(name), "rb") as f:
+                    _write_atomic(dest, f.read())  # stored unchanged
+            else:
+                apply_input_type(lut_id, kind, ev)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    with _cache_lock:
+        _cache.pop(lut_id, None)
+    return lut_id
+
+
+def _readable(path):
+    try:
+        load_cube(path)
+        return True
     except Exception:
-        os.remove(tmp)
-        raise
-    os.replace(tmp, dest)
-    return f"user:{name}"
+        return False
 
 
 def delete_user(lut_id):
     if not lut_id.startswith("user:"):
         raise ValueError("Built-in LUTs cannot be deleted")
-    os.remove(_path_for(lut_id))
+    path = _path_for(lut_id)
+    os.remove(path)
+    orig = _orig_path(os.path.basename(path))
+    if os.path.isfile(orig):
+        os.remove(orig)
+    drop_meta(lut_id)
     if db.get_setting("favorite_lut") == lut_id:
         db.set_setting("favorite_lut", None)

@@ -6,6 +6,8 @@ import threading
 import time
 import traceback
 import uuid
+
+import numpy as np
 from collections import OrderedDict
 from datetime import datetime
 
@@ -173,7 +175,39 @@ def render_preview(asset_id, lut_id, params, max_side, before=False):
     if before:
         return processing.jpeg_bytes(processing.render(lin, None, None))
     lut = luts.load(lut_id) if lut_id else None
+    params = luts.with_strength(lut_id, params)
     return processing.jpeg_bytes(processing.render(lin, lut, params, seed=7))
+
+
+def render_trial(asset_id, lut, params, max_side):
+    """Preview with an in-memory LUT (LUT settings dialog). asset_id None = built-in test chart."""
+    lin = processing.resize_linear(preview_base(asset_id), max_side) if asset_id else test_chart()
+    return processing.jpeg_bytes(processing.render(lin, lut, params, seed=7))
+
+
+_chart = None
+
+
+def test_chart():
+    """A small linear-light test picture: grey ramp, skin, sky, foliage and colour patches."""
+    global _chart
+    if _chart is None:
+        h, w = 360, 640
+        img = np.zeros((h, w, 3), np.float32)
+        ramp = np.linspace(0, 1, w, dtype=np.float32) ** 2.2
+        img[:90] = ramp[None, :, None]
+        sky = np.linspace(0, 1, 90, dtype=np.float32)[:, None, None]
+        img[90:180] = (np.array([0.10, 0.22, 0.55]) * (1 - sky) + np.array([0.45, 0.55, 0.70]) * sky)
+        patches = [(0.45, 0.30, 0.22), (0.18, 0.18, 0.18), (0.12, 0.20, 0.06), (0.55, 0.10, 0.06),
+                   (0.06, 0.25, 0.08), (0.05, 0.08, 0.40), (0.70, 0.55, 0.12), (0.30, 0.12, 0.35),
+                   (0.90, 0.90, 0.88), (0.03, 0.03, 0.03), (0.60, 0.35, 0.20), (0.20, 0.30, 0.40)]
+        pw = w // 6
+        for i, c in enumerate(patches):
+            y0 = 180 + (i // 6) * 90
+            x0 = (i % 6) * pw
+            img[y0:y0 + 90, x0:x0 + pw] = c
+        _chart = img
+    return _chart
 
 
 # ---------------- processing ----------------
@@ -189,7 +223,7 @@ def process_asset(raw_id, lut_id, params, mode, source_album_id):
         return "skipped"
     name = asset.get("originalFileName") or f"{raw_id}.jpg"
     lut = luts.load(lut_id) if lut_id else None
-    params = processing.clean_params(params)
+    params = processing.clean_params(luts.with_strength(lut_id, params))
 
     lin = decode_original(raw_id)
     src = fetch_original(raw_id)

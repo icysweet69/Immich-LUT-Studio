@@ -28,7 +28,23 @@ def clean_params(p):
             out[key] = float(min(hi, max(lo, float(p.get(key, 0) or 0))))
         except (TypeError, ValueError):
             out[key] = 0.0
+    # LUT strength (0-100 %) is only kept when the caller chose one; otherwise the LUT's
+    # saved default is filled in later (luts.with_strength).
+    if p.get("strength") is not None:
+        try:
+            out["strength"] = float(min(100, max(0, float(p["strength"]))))
+        except (TypeError, ValueError):
+            pass
     return out
+
+
+def apply_look(rgb, lut, strength=100.0):
+    """LUT on sRGB values (n, 3); below 100 % it is blended with the picture without the LUT."""
+    looked = _apply_lut(rgb, lut)
+    s = float(strength) / 100.0
+    if s >= 1.0:
+        return looked  # exactly the pre-0.6.0 result
+    return rgb + (looked - rgb) * s
 
 
 def _linear_to_srgb(x):
@@ -184,7 +200,7 @@ def render(lin, lut=None, params=None, seed=None):
         block = lin[y0:y1] * wb
         block = _linear_to_srgb(block)
         if lut is not None:
-            block = _apply_lut(block.reshape(-1, 3), lut).reshape(block.shape)
+            block = apply_look(block.reshape(-1, 3), lut, p.get("strength", 100.0)).reshape(block.shape)
         if vig > 0:
             ys = (np.arange(y0, y1, dtype=np.float32) - h / 2) / (h / 2) * aspect
             d = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(1 + aspect ** 2)

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, config, db, luts, processing, video, worker
+from . import __version__, config, db, lutconvert, luts, processing, video, worker
 from .immich import UUID_RE, client
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -49,6 +49,9 @@ app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET,
 def startup():
     db.init()
     db.log(f"LUT Studio v{__version__} starting (login mode: {config.AUTH_MODE})")
+    backup = db.migrate()
+    if backup:
+        db.log(f"Stored data upgraded to schema {db.SCHEMA} (backup: {os.path.basename(backup)})")
     try:
         import rawpy
         db.log(f"RAW support: rawpy {rawpy.__version__}, LibRaw {rawpy.libraw_version}")
@@ -240,10 +243,12 @@ def thumb(asset_id: str, size: str = "thumbnail"):
 
 @app.get("/api/preview/{asset_id}")
 def preview(asset_id: str, lut: str = "", exposure: float = 0, temp: float = 0, tint: float = 0,
-            grain: float = 0, vignette: float = 0, size: int = 1200, before: bool = False):
+            grain: float = 0, vignette: float = 0, size: int = 1200, before: bool = False,
+            strength: float | None = None):
     _check_id(asset_id)
     size = max(200, min(1600, size))
-    params = {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette}
+    params = {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette,
+              "strength": strength}
     try:
         data = worker.render_preview(asset_id, lut or None, params, size, before)
     except worker.OutOfScope as e:
@@ -345,6 +350,7 @@ def favorite_set(body: Favorite):
     except Exception:
         raise HTTPException(404, "Unknown LUT")
     params = processing.clean_params(body.params)
+    params.pop("strength", None)  # strength is saved per LUT (LUTs page), not in the favourite
     db.set_setting("favorite_lut", body.lut)
     db.set_setting("favorite_params", params)
     extras = ", ".join(f"{k} {v:g}" for k, v in params.items() if v) or "no extra settings"
@@ -352,17 +358,98 @@ def favorite_set(body: Favorite):
     return favorite_get()
 
 
-@app.post("/api/luts/upload")
-async def lut_upload(file: UploadFile = File(...)):
+async def _read_upload(file):
     data = await file.read()
     if len(data) > 50 * 1024 * 1024:
         raise HTTPException(413, "File too large")
+    return data
+
+
+@app.post("/api/luts/inspect")
+async def lut_inspect(file: UploadFile = File(...)):
+    """Read a LUT without storing it: parse errors and the "may be a log LUT" hint."""
+    data = await _read_upload(file)
     try:
-        lut_id = luts.save_upload(file.filename, data)
+        return luts.inspect_upload(file.filename, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/luts/upload")
+async def lut_upload(file: UploadFile = File(...), input: str = Form("normal"), ev: str = Form("")):
+    data = await _read_upload(file)
+    if input not in lutconvert.INPUT_TYPES:
+        raise HTTPException(400, "Unknown input type")
+    try:
+        lut_id = luts.save_upload(file.filename, data, input, lutconvert.clean_ev(ev) if ev else None)
     except Exception as e:
         raise HTTPException(400, f"Not a valid LUT: {e}")
-    db.log(f"Uploaded LUT '{lut_id.split(':', 1)[1]}'")
-    return {"id": lut_id}
+    m = luts.get_meta(lut_id)
+    extra = "" if m["input"] == "normal" else f", converted from {m['input']} at {m['ev']:+.2f} EV"
+    db.log(f"Uploaded LUT '{lut_id.split(':', 1)[1]}'{extra}")
+    return {"id": lut_id, **m}
+
+
+class LutSettings(BaseModel):
+    id: str
+    input: str | None = None
+    ev: float | None = None
+    strength: float | None = None
+
+
+@app.post("/api/luts/settings")
+def lut_settings(body: LutSettings):
+    """Change input type / EV (converts again from the kept original) and the default strength."""
+    try:
+        luts.load(body.id)
+    except Exception:
+        raise HTTPException(404, "Unknown LUT")
+    name = body.id.split(":", 1)[1]
+    try:
+        cur = luts.get_meta(body.id)
+        if body.input is not None and (body.input != cur["input"] or
+                                       (body.ev is not None and lutconvert.clean_ev(body.ev) != cur["ev"])):
+            m = luts.apply_input_type(body.id, body.input, body.ev, body.strength)
+            db.log(f"LUT '{name}': input type {m['input']}"
+                   + ("" if m["input"] == "normal" else f", {m['ev']:+.2f} EV") + f", strength {m['strength']:g} %")
+        elif body.strength is not None:
+            m = luts.set_meta(body.id, strength=min(100.0, max(0.0, float(body.strength))))
+            db.log(f"LUT '{name}': default strength {m['strength']:g} %")
+        else:
+            m = cur
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"id": body.id, **m}
+
+
+@app.get("/api/luts/default_ev")
+def lut_default_ev(id: str):
+    """Suggested EV per input type (18 % grey keeps its brightness)."""
+    try:
+        src = luts.read_original(id)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+    return {k: lutconvert.default_ev(src, k) for k in lutconvert.INPUT_TYPES}
+
+
+@app.get("/api/luts/trial")
+def lut_trial(id: str, input: str = "normal", ev: float = 0, asset: str = "", strength: float = 100,
+              size: int = 700, before: bool = False):
+    """Live preview of a LUT with another input type / EV, without saving anything."""
+    if asset:
+        _check_id(asset)
+    size = max(200, min(1200, size))
+    try:
+        lut = None if before else luts.trial_lut(id, input, ev)
+        data = worker.render_trial(asset or None, lut, {"strength": strength}, size)
+    except worker.OutOfScope as e:
+        raise HTTPException(403, str(e))
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        db.log(f"LUT preview failed: {e}", "error")
+        raise HTTPException(502, f"Preview failed: {e}")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.delete("/api/luts/{lut_id:path}")
@@ -413,26 +500,27 @@ def video_info(asset_id: str):
     return {k: i[k] for k in ("width", "height", "duration", "hdr", "codec", "fps", "audio")}
 
 
-def _vparams(exposure, temp, tint, grain, vignette):
-    return {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette}
+def _vparams(exposure, temp, tint, grain, vignette, strength=None):
+    return {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette,
+            "strength": strength}
 
 
 @app.get("/api/video/frame/{asset_id}")
 def video_frame(asset_id: str, t: float = 0, lut: str = "", exposure: float = 0, temp: float = 0,
                 tint: float = 0, grain: float = 0, vignette: float = 0, size: int = 1200,
-                before: bool = False):
+                before: bool = False, strength: float | None = None):
     _check_id(asset_id)
     size = max(200, min(1600, size))
-    params = _vparams(exposure, temp, tint, grain, vignette)
+    params = _vparams(exposure, temp, tint, grain, vignette, strength)
     data = _video_errors(lambda: video.preview_frame(asset_id, t, lut or None, params, size, before))
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/video/clip/{asset_id}")
 def video_clip(asset_id: str, t: float = 0, lut: str = "", exposure: float = 0, temp: float = 0,
-               tint: float = 0, grain: float = 0, vignette: float = 0):
+               tint: float = 0, grain: float = 0, vignette: float = 0, strength: float | None = None):
     _check_id(asset_id)
-    params = _vparams(exposure, temp, tint, grain, vignette)
+    params = _vparams(exposure, temp, tint, grain, vignette, strength)
     data = _video_errors(lambda: video.preview_clip(asset_id, t, lut or None, params))
     return Response(data, media_type="video/mp4", headers={"Cache-Control": "no-store"})
 

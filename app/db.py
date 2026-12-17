@@ -1,5 +1,6 @@
 """Small SQLite store: processed pictures, settings and the activity log."""
 import json
+import os
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -37,6 +38,30 @@ def init():
             );
             """
         )
+
+
+SCHEMA = 2  # 1 = up to 0.5.x, 2 = 0.6.0 (per-LUT settings "lut_meta")
+
+
+def migrate():
+    """Upgrade stored data in place. Before the first change, state.db is copied to
+    state.db.before-schema-N so an update can always be rolled back."""
+    current = get_setting("schema_version", 1)
+    if current >= SCHEMA:
+        return None
+    backup = f"{config.DB_PATH}.before-schema-{SCHEMA}"
+    if not os.path.exists(backup):
+        with _lock:
+            src = sqlite3.connect(config.DB_PATH)
+            dst = sqlite3.connect(backup)
+            with dst:
+                src.backup(dst)  # consistent copy, even while the file is in use
+            src.close()
+            dst.close()
+    if get_setting("lut_meta") is None:
+        set_setting("lut_meta", {})  # existing LUTs: normal input, 100 % strength = unchanged
+    set_setting("schema_version", SCHEMA)
+    return backup
 
 
 def now():
