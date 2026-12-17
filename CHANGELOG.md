@@ -6,6 +6,7 @@ All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
 ### Added
 - MIT `LICENSE` and a "License / Third-party software" section in the README (documentation only, no app change).
+- README note: unofficial community project, not affiliated with or endorsed by Immich or FUTO.
 
 ## [0.7.0] - 2026-12-17
 

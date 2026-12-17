@@ -3,6 +3,8 @@
 A small self-hosted add-on for [Immich](https://immich.app) that gives your RAW photos a
 warm film / disposable-camera look.
 
+> Unofficial community project, not affiliated with or endorsed by Immich or FUTO.
+
 * **Automatic:** drop pictures into the album **"To Be Processed (Auto)"**. Every few minutes
   LUT Studio develops them with your **favourite recipe** (a complete look: LUT, strength, exposure, colour,
   halation, bloom, grain, vignette and film border) and puts the JPEG into an album named after
@@ -287,6 +289,7 @@ deleting albums, changing pictures) is not needed: leave it unticked.
 ## License
 
 LUT Studio's own code is released under the MIT License (see `LICENSE`).
+It is an unofficial community project, not affiliated with or endorsed by Immich or FUTO.
 
 ### Third-party software and looks
 
