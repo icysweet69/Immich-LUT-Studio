@@ -2,6 +2,28 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.6.0] - 2026-12-17
+
+### Added
+- **Log LUT conversion.** The upload has a "This LUT expects" choice: Normal photo (sRGB/Rec.709, default, stored unchanged), Cineon film log, ARRI LogC3 (EI800), or Not sure. Cineon/LogC3 LUTs (e.g. Kodak 2383 print emulations) are converted once into a normal 65×65×65 `.cube`: sRGB decode (the exact inverse of LUT Studio's own sRGB encoding; RAWs are developed linear, not with rawpy's BT.709 curve), × 2^EV, Cineon or LogC3 encode, lookup in the original LUT (1D shaper, DOMAIN_MIN/MAX and LUT_*_INPUT_RANGE respected), output stored as is. The source name, input type and EV are written into the new file as comments.
+- **Not sure**: shows the picture without the LUT next to the Normal, Cineon and LogC3 results, each with its suggested EV; "Use this" picks one.
+- Hint when the file name contains 2383, 2393, 3510, 3513, PFE, Cineon or LogC (not shown when the file's comments say its input is display-referred, sRGB or Rec.709). Note that S-Log3, V-Log and other camera logs are not supported.
+- **Exposure lift**: a suggested EV (−2 to +2) that keeps 18 % grey at the same brightness, with a slider and live before/after preview (on a picture from the manual album, or a built-in test chart).
+- **Change input type** for every uploaded `.cube`: the original upload is kept in `data/luts/originals/`, and conversions always start from it, so they never stack. "Converted: Cineon / LogC3" badge in the LUT list.
+- **LUT strength** (0–100 %, blends the look with the picture without it). Saved per look: existing and normal looks 100 %, converted looks start at 70 %. Used by automatic runs (photos and videos), previews, the Compare grid and the Favourite page; the photo and video editors start at it and have a Strength slider.
+- Clear error messages for `.cube` files that can't be read (missing size, wrong number of entries, non-numbers, NaN).
+- `.cube` files with a 1D shaper, which LUT Studio could not read before, can now be uploaded. They are baked into a plain 65³ `.cube`.
+- `tests/test_lutconvert.py` (not part of the Docker image).
+- API: `POST /api/luts/inspect`, `POST /api/luts/settings`, `GET /api/luts/default_ev`, `GET /api/luts/trial`; `POST /api/luts/upload` takes `input` (and optional `ev`); `strength` on the preview, video and process endpoints; `/api/luts` returns `input`, `ev`, `strength`, `convertible`.
+
+### Unchanged
+- Photo pipeline (decode, exposure/white balance, sRGB, LUT, vignette, grain, JPEG). At 100 % strength the output pixels are identical to 0.5.0 (tested).
+- Normal uploads are stored unchanged. Existing LUTs, the favourite, albums, settings and login are kept.
+- The favourite preset does not store a strength. Automatic runs use the favourite look's own default strength.
+
+### Upgrading
+- Run `./update.sh` as usual. On first start, `data/state.db` is copied to `data/state.db.before-schema-2` and the new per-look settings are added (all existing looks: normal, 100 %). Nothing else changes. To go back to 0.5.0, put the old files back and run `./update.sh`. 0.5.0 ignores the new settings and `data/luts/originals/`. A converted look stays converted, because its file is the converted `.cube`.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

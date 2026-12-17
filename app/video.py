@@ -124,7 +124,7 @@ def write_cube(lut, params, path, n=CUBE_SIZE):
     # Videos are already "developed" (like a JPEG), so BASE_EXPOSURE_EV (a RAW fix) is left out.
     s = processing._linear_to_srgb(processing._srgb_to_linear(rgb) * processing.wb_gain(p, 0.0))
     if lut is not None:
-        s = processing._apply_lut(s, lut)
+        s = processing.apply_look(s, lut, p.get("strength", 100.0))
     s = np.clip(s, 0, 1)
     with open(path, "w") as f:
         f.write(f"TITLE \"LUT Studio video\"\nLUT_3D_SIZE {n}\n")
@@ -240,6 +240,7 @@ def _clamp_t(t, inf):
 
 
 def preview_frame(asset_id, t, lut_id, params, max_side=1200, before=False):
+    params = luts.with_strength(lut_id, params)
     src = fetch(asset_id)
     inf = info(asset_id)
     lut = luts.load(lut_id) if lut_id else None
@@ -255,6 +256,7 @@ def preview_frame(asset_id, t, lut_id, params, max_side=1200, before=False):
 
 
 def preview_clip(asset_id, t, lut_id, params):
+    params = luts.with_strength(lut_id, params)
     """A short, small MP4 with the look (no audio), to judge grain and motion."""
     src = fetch(asset_id)
     inf = info(asset_id)
@@ -332,7 +334,7 @@ def process_video(asset_id, lut_id, params, mode, source_album_id, job=None):
         job["current"] = name
         job["progress"] = 0
     lut = luts.load(lut_id) if lut_id else None
-    params = processing.clean_params(params)
+    params = processing.clean_params(luts.with_strength(lut_id, params))
     src = fetch(asset_id)
     inf = info(asset_id)
     out_name = output_name(name)

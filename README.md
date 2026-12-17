@@ -77,13 +77,44 @@ behind a public reverse proxy.
 | **Video** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
 | **Favourite** | The favourite settings: a look plus Light, Colour and Film finish (grain, vignette). They are used for everything in the auto album (photos and videos) and are the starting values of the photo and video editors, so changing the favourite changes the defaults. A preview shows them on a picture from the manual album; nothing changes until **Save favourite**. In the photo editor, **★ Save as favourite** saves the current look and sliders the same way. |
 | **Compare** | A grid of your pictures × every LUT, to help you choose a favourite. Click ★ to make that look the favourite (the other favourite settings stay). |
-| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). ★ = the favourite look (changing it keeps the favourite's grain and other settings). |
+| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). ★ = the favourite look (changing it keeps the favourite's grain and other settings). Each look has a default **strength** (see "Log LUTs and strength" below). |
 | **History** | Everything processed. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. |
 | **Activity** | Connection status, pause/resume automatic processing, "check now", and the log. |
 
 **Built-in looks (all on the warm side):** Disposable Flash (the default favourite),
 Warm Portrait 400, Golden Hour 200, Honey Expired, Sunset Fade, Warm Vivid 100,
 Amber Night 800, Warm Mono 400. These are original looks made for this tool.
+
+**Log LUTs and strength**
+
+Some `.cube` film-print LUTs (for example Kodak 2383 / 2393 print emulations) expect a **log film scan**,
+not a normal photo. Used directly they look flat and far too bright. When uploading, choose what the LUT expects:
+
+* **Normal photo (sRGB/Rec.709)** (default): stored unchanged, like before.
+* **Cineon film log** or **ARRI LogC3 (EI800)**: LUT Studio converts the LUT **once** into a normal 65×65×65
+  `.cube` that works on your developed photos like every other look. The conversion decodes the photo's sRGB
+  curve (LUT Studio feeds every LUT sRGB-encoded pictures; RAWs are developed linear and then sRGB-encoded,
+  not with rawpy's BT.709 curve), lifts it by the chosen EV, encodes it to Cineon or LogC3 and looks it up
+  in the original LUT. The LUT's output is used as it is.
+* **Not sure**: the LUT is uploaded as a normal LUT, then a window shows the picture without the LUT and the
+  results as Normal, Cineon and LogC3 side by side. Pick the one that looks like a normal photo.
+
+If the file name contains 2383, 2393, 3510, 3513, PFE, Cineon or LogC, a hint says it may be a log LUT,
+unless the file's comments say its input is display-referred, sRGB or Rec.709. LUT Studio never chooses for you.
+S-Log3, V-Log and other camera log formats are not supported.
+
+**Exposure lift:** LUT Studio suggests an EV (−2 to +2) that keeps 18 % grey at the same brightness through the
+converted LUT. Adjust it with the slider and the live before/after preview.
+
+**Change input type:** every uploaded `.cube` has a **Change input type** button on the LUTs page. LUT Studio keeps
+the original file (`data/luts/originals/`), so you can change the type or EV later without uploading again;
+it always converts from the original, so changes never stack. Converted looks show a "Converted: Cineon" or
+"Converted: LogC3" badge.
+
+**Strength (0–100 %):** blends the look with the picture without it. Each look has a saved default
+(built-in and normal looks 100 %, converted looks start at 70 %), set with the **Strength** /
+**Change input type** button on the LUTs page. Automatic runs, previews and the Compare grid use that default.
+The photo and video editors start at it, and their Strength slider changes it just for that run.
 
 **Good to know**
 
@@ -123,8 +154,8 @@ Older images also stay on the machine as `immich-lut-studio:<version>`.
 
 ## 6. Backup
 
-Back up the `data/` folder. It contains `state.db` (history, favourite, settings) and `luts/`
-(your uploaded LUTs). The `data/cache/` and `data/video/` folders can be deleted at any time
+Back up the `data/` folder. It contains `state.db` (history, favourite, settings, per-look input type and strength)
+and `luts/` (your uploaded LUTs; `luts/originals/` keeps the files as you uploaded them). The `data/cache/` and `data/video/` folders can be deleted at any time
 (`data/video/` holds up to `VIDEO_CACHE_MAX` downloaded videos while you edit, plus renders in progress,
 so leave some free disk space for big 4K clips).
 

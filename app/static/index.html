@@ -79,6 +79,12 @@
             <button class="fav-toggle" id="favBtn" title="Save this look and these sliders as the favourite (automatic album and editor defaults)"><span class="star-ico">★</span> <span id="favTxt">Save as favourite</span></button></div>
           <select id="lutSelect" class="sr-only" aria-label="Look"></select>
           <div class="looks" id="lookList" role="radiogroup" aria-label="Look"></div>
+          <div class="slider strength" id="strengthWrap">
+            <div class="s-head"><label for="s_strength">Strength</label>
+              <button type="button" class="s-reset" id="strengthReset" title="Back to this look's default strength" aria-label="Reset strength" hidden>↺</button>
+              <output class="val" id="v_strength" for="s_strength">100 %</output></div>
+            <input type="range" id="s_strength" min="0" max="100" step="1" value="100">
+          </div>
         </div>
         <div id="sliders"></div>
         <div class="editor-actions">
@@ -135,7 +141,12 @@
           <button type="button" role="tab" data-vptab="film">Film</button>
         </div>
         <div class="group" data-vgroup="look"><div class="group-head"><label class="field-label" for="vLut">Look</label></div>
-          <select id="vLut"></select></div>
+          <select id="vLut"></select>
+          <div class="slider strength" id="vStrengthWrap">
+            <div class="s-head"><label for="vs_strength">Strength</label>
+              <output class="val" id="vv_strength" for="vs_strength">100 %</output></div>
+            <input type="range" id="vs_strength" min="0" max="100" step="1" value="100">
+          </div></div>
         <div id="vSliders"></div>
         <div class="editor-actions">
           <button id="vRender">Render this video</button>
@@ -165,6 +176,7 @@
         <div class="panel settings"><div class="group fav-lookgroup">
           <div class="group-head"><span class="field-label">Look</span><span class="muted small">The ★ on the LUTs page changes this too.</span></div>
           <div class="looks" id="favLooks" role="radiogroup" aria-label="Favourite look"></div>
+          <p class="muted small" id="favStrength"></p>
         </div></div>
       </div>
       <div class="panel settings fav-right">
@@ -197,14 +209,61 @@
         <h2>Looks (LUTs)</h2>
         <p class="muted small">The starred look is the favourite, used for the automatic album. Grain and the other favourite settings are on the Favourite page.</p>
       </div>
-      <div class="actions">
-        <span class="muted small" id="lutMsg"></span>
-        <label class="btn">Upload .cube / HaldCLUT .png
+    </div>
+    <div class="panel lut-upload">
+      <div class="up-row">
+        <label class="btn ghost">Choose .cube / HaldCLUT .png
           <input type="file" id="lutFile" accept=".cube,.png" hidden></label>
+        <span class="muted small up-name" id="lutFileName">No file chosen</span>
       </div>
+      <div class="up-row">
+        <label class="field-label" for="lutInput">This LUT expects</label>
+        <select id="lutInput">
+          <option value="normal">Normal photo (sRGB/Rec.709)</option>
+          <option value="cineon">Cineon film log</option>
+          <option value="logc3">ARRI LogC3 (EI800)</option>
+          <option value="unsure">Not sure: compare all three on a photo</option>
+        </select>
+        <button id="lutUpload" disabled>Upload</button>
+      </div>
+      <p class="hint log-hint" id="lutHint" hidden></p>
+      <p class="muted small">S-Log3, V-Log and other camera log LUTs are not supported. Log LUTs are converted once
+        into a normal LUT; the original file is kept so you can change this later.</p>
+      <p class="small" id="lutMsg"></p>
     </div>
     <div class="table-wrap">
-      <table><thead><tr><th></th><th>Name</th><th>Source</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+      <table><thead><tr><th></th><th>Name</th><th>Source</th><th>Strength</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+    </div>
+    <div class="modal" id="lutDlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+      <div class="panel dlg">
+        <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="ghost small" id="dlgClose" aria-label="Close">✕</button></div>
+        <div class="dlg-controls">
+          <label class="field-label" for="dlgInput">This LUT expects</label>
+          <select id="dlgInput">
+            <option value="normal">Normal photo (sRGB/Rec.709)</option>
+            <option value="cineon">Cineon film log</option>
+            <option value="logc3">ARRI LogC3 (EI800)</option>
+            <option value="unsure">Not sure: compare all three</option>
+          </select>
+          <label class="field-label" for="dlgAsset">Preview on</label>
+          <select id="dlgAsset"></select>
+        </div>
+        <p class="muted small" id="dlgNote"></p>
+        <div class="dlg-prev" id="dlgPrev"></div>
+        <div class="slider centred" id="dlgEvWrap">
+          <div class="s-head"><label for="dlgEv">Exposure lift</label>
+            <button type="button" class="linkbtn" id="dlgEvAuto">Auto</button>
+            <output class="val" id="dlgEvVal">0 EV</output></div>
+          <input type="range" id="dlgEv" min="-2" max="2" step="0.05" value="0">
+          <div class="ends"><span>Darker</span><span>Brighter</span></div>
+        </div>
+        <div class="slider" id="dlgStrWrap">
+          <div class="s-head"><label for="dlgStr">Default strength</label><output class="val" id="dlgStrVal">100 %</output></div>
+          <input type="range" id="dlgStr" min="0" max="100" step="1" value="100">
+        </div>
+        <div class="dlg-actions"><span class="muted small" id="dlgMsg"></span>
+          <button class="ghost" id="dlgCancel">Cancel</button><button id="dlgSave">Save</button></div>
+      </div>
     </div>
   </section>
 
@@ -341,8 +400,11 @@ async function loadLuts() {
   if (typeof markTabs === 'function') markTabs();
   $('#lutTable').innerHTML = state.luts.map(l => `<tr class="${l.favorite ? 'fav' : ''}">
     <td class="star-cell"><button class="star ${l.favorite ? 'on' : ''}" data-fav="${esc(l.id)}" title="Use for automatic processing">★</button></td>
-    <td class="name">${esc(l.name)}</td><td><span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span></td>
-    <td class="act">${l.source === 'user' ? `<button class="danger small" data-del="${esc(l.id)}">Delete</button>` : ''}</td></tr>`).join('');
+    <td class="name">${esc(l.name)}${badge(l)}</td><td><span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span></td>
+    <td class="str">${Math.round(l.strength ?? 100)} %</td>
+    <td class="act"><button class="ghost small" data-set="${esc(l.id)}">${l.convertible ? 'Change input type' : 'Strength'}</button>
+      ${l.source === 'user' ? `<button class="danger small" data-del="${esc(l.id)}">Delete</button>` : ''}</td></tr>`).join('');
+  document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => openLutDlg(b.dataset.set));
   document.querySelectorAll('[data-fav]').forEach(b => b.onclick = () => setFav(b.dataset.fav));
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm('Delete this LUT?')) return;
@@ -368,6 +430,7 @@ async function saveFavourite(lut, params) {
 function syncDefaults(old, force = false) {
   if (force || ($('#lutSelect').value === (old.lut || '') && sameParams(state.params, old.params))) {
     $('#lutSelect').value = state.favorite || '';
+    setStrength(lutStrength(state.favorite));
     SLIDERS.forEach(([k]) => setParam(k, dv(k)));
     renderLooks(); if (state.current) schedulePreview(0);
   }
@@ -376,6 +439,7 @@ function syncDefaults(old, force = false) {
   fillVideoLuts();
   if (force || (vWas === (old.lut || '') && sameParams(vs.params, old.params))) {
     $('#vLut').value = state.favorite || '';
+    vSetStrength(lutStrength(state.favorite));
     SLIDERS.forEach(([k]) => vSet(k, dv(k)));
     if (vs.cur) vChanged(0);
   } else $('#vLut').value = vWas;
@@ -391,7 +455,7 @@ function renderLooks() {
       <span class="nm">${esc(l.name)}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Favourite (automatic album)">★</span>' : ''}
       ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
   document.querySelectorAll('#lookList .look').forEach(b => b.onclick = () => {
-    $('#lutSelect').value = b.dataset.look; renderLooks(); updateFavBtn(); markTabs(); schedulePreview();
+    $('#lutSelect').value = b.dataset.look; setStrength(lutStrength(b.dataset.look)); renderLooks(); updateFavBtn(); markTabs(); schedulePreview();
   });
 }
 function updateFavBtn() {
@@ -401,14 +465,141 @@ function updateFavBtn() {
 }
 $('#favBtn').onclick = e => { const v = $('#lutSelect').value;
   if (v) busy(e.currentTarget, () => saveFavourite(v, {...state.params})).then(updateFavBtn); };
+const INPUTS = {normal: 'Normal photo', cineon: 'Cineon', logc3: 'LogC3'};
+const badge = l => l.input && l.input !== 'normal' ? ` <span class="pill conv" title="Log LUT converted at ${fmtEv(l.ev)}">Converted: ${INPUTS[l.input]}</span>` : '';
+const fmtEv = v => (+v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2)) + ' EV';
+const lutInfo = id => state.luts.find(l => l.id === id) || {};
+const lutStrength = id => id ? +(lutInfo(id).strength ?? 100) : 100;
+// Upload: check the file first (readable? may it be a log LUT?), then upload with the chosen input type.
+let upFile = null;
 $('#lutFile').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  const fd = new FormData(); fd.append('file', f);
-  $('#lutMsg').textContent = 'Uploading…';
-  try { await api('/api/luts/upload', {method: 'POST', body: fd}); $('#lutMsg').textContent = ''; toast('Uploaded ' + f.name); }
-  catch (err) { $('#lutMsg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
-  e.target.value = ''; loadLuts();
+  upFile = e.target.files[0] || null; e.target.value = '';
+  $('#lutFileName').textContent = upFile ? upFile.name : 'No file chosen';
+  $('#lutHint').hidden = true; $('#lutMsg').textContent = ''; $('#lutUpload').disabled = true;
+  $('#lutInput').disabled = false;
+  if (!upFile) return;
+  const fd = new FormData(); fd.append('file', upFile);
+  try {
+    const r = await api('/api/luts/inspect', {method: 'POST', body: fd});
+    if (r.hint) { $('#lutHint').textContent = r.hint; $('#lutHint').hidden = false; }
+    if (!r.cube) { $('#lutInput').value = 'normal'; $('#lutInput').disabled = true;
+      $('#lutMsg').textContent = 'HaldCLUT images are always used as normal LUTs.'; }
+    $('#lutUpload').disabled = false;
+  } catch (err) { $('#lutMsg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
 };
+$('#lutUpload').onclick = e => busy(e.currentTarget, async () => {
+  if (!upFile) return;
+  const kind = $('#lutInput').value, fd = new FormData();
+  fd.append('file', upFile); fd.append('input', kind === 'unsure' ? 'normal' : kind);
+  $('#lutMsg').textContent = kind === 'normal' || kind === 'unsure' ? 'Uploading…' : 'Uploading and converting…';
+  try {
+    const r = await api('/api/luts/upload', {method: 'POST', body: fd});
+    $('#lutMsg').textContent = ''; $('#lutHint').hidden = true; $('#lutFileName').textContent = 'No file chosen';
+    const name = upFile.name; upFile = null; $('#lutUpload').disabled = true;
+    await loadLuts();
+    if (kind === 'unsure') openLutDlg(r.id, 'unsure');
+    else if (kind !== 'normal') { toast(`${name}: converted from ${INPUTS[kind]} at ${fmtEv(r.ev)}. Check the exposure.`); openLutDlg(r.id); }
+    else toast('Uploaded ' + name);
+  } catch (err) { $('#lutMsg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+});
+
+// ---------- LUT settings dialog: input type, exposure lift, default strength ----------
+const dlg = {id: null, evs: null, timer: null, seq: 0, evTouched: false, strTouched: false};
+async function openLutDlg(id, mode) {
+  const l = lutInfo(id); if (!l.id) return;
+  if (!state.assets.length) { try { await loadManual(); } catch {} }
+  Object.assign(dlg, {id, evs: null, evTouched: false, strTouched: false, l});
+  $('#dlgTitle').textContent = l.name;
+  $('#dlgInput').value = mode || l.input || 'normal';
+  $('#dlgInput').disabled = !l.convertible;
+  const keep = $('#dlgAsset').value;
+  $('#dlgAsset').innerHTML = state.assets.filter(a => !a.processed).concat(state.assets.filter(a => a.processed))
+    .slice(0, 40).map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '<option value="">Test chart</option>';
+  const cur = state.current && state.assets.some(a => a.id === state.current) ? state.current : null;
+  $('#dlgAsset').value = [keep, cur].find(v => v && state.assets.some(a => a.id === v)) ?? $('#dlgAsset').options[0].value;
+  $('#dlgEv').value = l.ev || 0; $('#dlgStr').value = l.strength ?? 100;
+  $('#dlgMsg').textContent = '';
+  $('#lutDlg').hidden = false; document.body.classList.add('modal-open');
+  if (l.convertible) { try { dlg.evs = await api('/api/luts/default_ev?' + new URLSearchParams({id})); } catch (e) { dlg.evs = null; } }
+  dlgMode(true);
+}
+function closeLutDlg() { $('#lutDlg').hidden = true; document.body.classList.remove('modal-open'); dlg.id = null; }
+function dlgMode(first = false) {
+  const kind = $('#dlgInput').value, l = dlg.l;
+  // Switching type: suggested EV and the type's starting strength, unless you moved the slider.
+  if (!first || kind !== l.input) {
+    if (!dlg.evTouched) $('#dlgEv').value = kind === l.input && kind !== 'normal' ? l.ev : (dlg.evs?.[kind] ?? 0);
+    if (!dlg.strTouched && kind !== 'unsure' && (kind === 'normal') !== (l.input === 'normal')) $('#dlgStr').value = kind === 'normal' ? 100 : 70;
+  }
+  $('#dlgEvWrap').hidden = !(kind === 'cineon' || kind === 'logc3');
+  $('#dlgSave').disabled = kind === 'unsure';
+  $('#dlgNote').textContent = !l.convertible ? 'Built-in looks and HaldCLUT images are normal LUTs; only their default strength can change.'
+    : kind === 'unsure' ? 'Pick the result that looks like a normal photo. Each uses its suggested exposure lift.'
+    : kind === 'normal' ? 'Used unchanged, like any other LUT.'
+    : `Converted once from the original file. Auto keeps 18 % grey at the same brightness (${fmtEv(dlg.evs?.[kind] ?? 0)}).`;
+  const figs = kind === 'unsure' ? [['before', 'Without the LUT'], ['normal', INPUTS.normal], ['cineon', INPUTS.cineon], ['logc3', INPUTS.logc3]]
+    : [['before', 'Before'], [kind, 'After']];
+  $('#dlgPrev').className = 'dlg-prev n' + figs.length;
+  $('#dlgPrev').innerHTML = figs.map(([k, t]) => `<figure data-k="${k}"><div class="ph"><img alt="${esc(t)}"><span class="spinner">Rendering…</span></div>
+    <figcaption><span>${esc(t)}${kind === 'unsure' && k !== 'before' && k !== 'normal' ? ` · ${fmtEv(dlg.evs?.[k] ?? 0)}` : ''}</span>
+    ${kind === 'unsure' && k !== 'before' ? `<button class="small" data-pick="${k}">Use this</button>` : ''}</figcaption></figure>`).join('');
+  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+    $('#dlgInput').value = b.dataset.pick; dlg.evTouched = false; dlgMode(); });
+  dlgShow(); dlgRender(0, true);
+}
+function dlgShow() {
+  $('#dlgEvVal').textContent = fmtEv(+$('#dlgEv').value); paintRange($('#dlgEv'));
+  $('#dlgStrVal').textContent = $('#dlgStr').value + ' %'; paintRange($('#dlgStr'));
+  const kind = $('#dlgInput').value, auto = dlg.evs?.[kind];
+  $('#dlgEvAuto').textContent = auto === undefined ? '' : `Auto (${fmtEv(auto)})`;
+  $('#dlgEvAuto').hidden = auto === undefined || +$('#dlgEv').value === auto;
+}
+function dlgUrl(k) {
+  const kind = $('#dlgInput').value;
+  const ev = kind === 'unsure' ? (dlg.evs?.[k] ?? 0) : +$('#dlgEv').value;
+  return '/api/luts/trial?' + new URLSearchParams({id: dlg.id, input: k === 'before' ? 'normal' : k, ev, asset: $('#dlgAsset').value,
+    strength: $('#dlgStr').value, size: kind === 'unsure' ? 520 : 760, before: k === 'before' ? 1 : 0});
+}
+function dlgRender(delay = 250, all = false) {
+  clearTimeout(dlg.timer);
+  dlg.timer = setTimeout(() => {
+    const seq = ++dlg.seq;
+    document.querySelectorAll('#dlgPrev figure').forEach(f => {
+      if (f.dataset.k === 'before' && !all) return;
+      const img = f.querySelector('img'), sp = f.querySelector('.spinner'), url = dlgUrl(f.dataset.k);
+      sp.textContent = 'Rendering…'; sp.style.display = 'block';
+      fetch(url).then(async r => {
+        if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} throw new Error(m); }
+        return URL.createObjectURL(await r.blob());
+      }).then(u => { if (seq !== dlg.seq && f.dataset.k !== 'before') return URL.revokeObjectURL(u);
+        if (img.dataset.obj) URL.revokeObjectURL(img.dataset.obj); img.dataset.obj = u; img.src = u; sp.style.display = 'none'; })
+        .catch(e => { sp.textContent = 'Preview failed: ' + e.message; });
+    });
+  }, delay);
+}
+$('#dlgInput').onchange = () => dlgMode();
+$('#dlgAsset').onchange = () => dlgRender(0, true);
+$('#dlgEv').oninput = () => { dlg.evTouched = true; dlgShow(); dlgRender(); };
+$('#dlgStr').oninput = () => { dlg.strTouched = true; dlgShow(); dlgRender(); };
+$('#dlgEvAuto').onclick = () => { const a = dlg.evs?.[$('#dlgInput').value]; if (a !== undefined) { $('#dlgEv').value = a; dlg.evTouched = false; dlgShow(); dlgRender(0); } };
+$('#dlgClose').onclick = $('#dlgCancel').onclick = closeLutDlg;
+$('#lutDlg').onclick = e => { if (e.target === $('#lutDlg')) closeLutDlg(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#lutDlg').hidden) closeLutDlg(); });
+$('#dlgSave').onclick = e => busy(e.currentTarget, async () => {
+  const kind = $('#dlgInput').value, id = dlg.id;
+  const body = {id, strength: +$('#dlgStr').value};
+  if (dlg.l.convertible) { body.input = kind; if (kind !== 'normal') body.ev = +$('#dlgEv').value; }
+  $('#dlgMsg').textContent = kind !== 'normal' && dlg.l.convertible ? 'Converting…' : 'Saving…';
+  try {
+    const r = await post('/api/luts/settings', body);
+    closeLutDlg(); await loadLuts();
+    toast(`${lutInfo(id).name}: ${r.input === 'normal' ? 'normal LUT' : 'converted from ' + INPUTS[r.input] + ' at ' + fmtEv(r.ev)}, strength ${Math.round(r.strength)} %`);
+    if ($('#lutSelect').value === id) setStrength(lutStrength(id));
+    if ($('#vLut').value === id) vSetStrength(lutStrength(id));
+    if (state.current) schedulePreview(0);
+    if (fav.lut !== null) favStrengthNote();
+  } finally { $('#dlgMsg').textContent = ''; }
+});
 
 // ---------- manual album ----------
 async function loadManual() {
@@ -495,12 +686,26 @@ document.querySelectorAll('[data-greset]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-finish]').forEach(b => b.onclick = () => {
   const [gr, vi] = b.dataset.finish.split(',').map(Number); setParam('grain', gr); setParam('vignette', vi); afterChange();
 });
-$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => setParam(k, dv(k))); afterChange(); };
+$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => setParam(k, dv(k))); setStrength(lutStrength($('#lutSelect').value)); afterChange(); };
+// LUT strength: starts at the look's saved default (LUTs page); blends the look with the picture without it.
+state.strength = 100;
+function setStrength(v) { state.strength = +v; $('#s_strength').value = v; showStrength(); }
+function showStrength() {
+  const v = $('#lutSelect').value, def = lutStrength(v);
+  $('#strengthWrap').hidden = !v; paintRange($('#s_strength'));
+  $('#v_strength').textContent = Math.round(state.strength) + ' %';
+  $('#v_strength').classList.toggle('changed', state.strength !== def);
+  $('#strengthReset').hidden = state.strength === def;
+}
+$('#s_strength').oninput = e => { state.strength = +e.target.value; showStrength(); markTabs(); schedulePreview(); };
+$('#strengthReset').onclick = () => { setStrength(lutStrength($('#lutSelect').value)); markTabs(); schedulePreview(0); };
 refreshGroups();
-$('#lutSelect').onchange = () => { updateFavBtn(); schedulePreview(); };
+$('#lutSelect').onchange = () => { setStrength(lutStrength($('#lutSelect').value)); updateFavBtn(); schedulePreview(); };
 
-function previewUrl(id, size, lut, before) {
-  const q = new URLSearchParams({size, lut: lut || '', before: before ? 1 : 0, ...state.params});
+// strength: only the editor passes it; elsewhere (compare grid) each look uses its saved default.
+function previewUrl(id, size, lut, before, strength) {
+  const q = new URLSearchParams({size, lut: lut || '', before: before ? 1 : 0, ...state.params,
+    ...(strength !== undefined && lut ? {strength} : {})});
   return `/api/preview/${id}?${q}`;
 }
 function openEditor(id) {
@@ -539,7 +744,7 @@ function markTabs() {
     const g = b.dataset.ptab;
     b.classList.toggle('active', $('#settings').dataset.ptab === g);
     b.setAttribute('aria-selected', $('#settings').dataset.ptab === g);
-    b.classList.toggle('changed', g === 'look' ? $('#lutSelect').value !== (state.favorite || '')
+    b.classList.toggle('changed', g === 'look' ? $('#lutSelect').value !== (state.favorite || '') || state.strength !== lutStrength($('#lutSelect').value)
       : SLIDERS.some(x => x[5] === g && state.params[x[0]] !== dv(x[0])));
   });
 }
@@ -548,7 +753,7 @@ function schedulePreview(delay = 350) {
   clearTimeout(tmr);
   tmr = setTimeout(() => {
     if (!state.current) return;
-    loadImage($('#afterImg'), previewUrl(state.current, 1200, $('#lutSelect').value, false), 'after');
+    loadImage($('#afterImg'), previewUrl(state.current, 1200, $('#lutSelect').value, false, state.strength), 'after');
   }, delay);
 }
 // Load a preview with fetch so a failure shows the real error message.
@@ -649,7 +854,8 @@ $('#afterImg').addEventListener('load', () => {
 
 async function startProcess(btn, ids) {
   await busy(btn, async () => {
-    const job = await post('/api/process', {asset_ids: ids, lut: $('#lutSelect').value || null, params: state.params});
+    const job = await post('/api/process', {asset_ids: ids, lut: $('#lutSelect').value || null,
+      params: {...state.params, ...($('#lutSelect').value ? {strength: state.strength} : {})}});
     toast(`Started: ${job.label}. Follow progress on the Activity tab.`);
     state.selected.clear(); updateProcessBtn(); setTimeout(loadManual, 1500);
   });
@@ -768,7 +974,7 @@ function markVTabs() {
     if (b.tagName !== 'BUTTON') return;
     const g = b.dataset.vptab;
     b.classList.toggle('active', tab === g); b.setAttribute('aria-selected', tab === g);
-    b.classList.toggle('changed', g === 'look' ? $('#vLut').value !== (state.favorite || '')
+    b.classList.toggle('changed', g === 'look' ? $('#vLut').value !== (state.favorite || '') || vs.strength !== lutStrength($('#vLut').value)
       : SLIDERS.some(x => x[5] === g && vs.params[x[0]] !== dv(x[0])));
   });
 }
@@ -781,11 +987,20 @@ SLIDERS.forEach(([k]) => { vShow(k);
   $('#vs_' + k).ondblclick = () => { vSet(k, dv(k)); vChanged(); }; });
 document.querySelectorAll('[data-vfinish]').forEach(b => b.onclick = () => {
   const [gr, vi] = b.dataset.vfinish.split(',').map(Number); vSet('grain', gr); vSet('vignette', vi); vChanged(0); });
-$('#vReset').onclick = () => { SLIDERS.forEach(([k]) => vSet(k, dv(k))); vChanged(0); };
-$('#vLut').onchange = () => { markVTabs(); vChanged(0); };
+$('#vReset').onclick = () => { SLIDERS.forEach(([k]) => vSet(k, dv(k))); vSetStrength(lutStrength($('#vLut').value)); vChanged(0); };
+$('#vLut').onchange = () => { vSetStrength(lutStrength($('#vLut').value)); markVTabs(); vChanged(0); };
+vs.strength = 100;
+function vSetStrength(v) { vs.strength = +v; $('#vs_strength').value = v; vShowStrength(); }
+function vShowStrength() {
+  $('#vStrengthWrap').hidden = !$('#vLut').value; paintRange($('#vs_strength'));
+  $('#vv_strength').textContent = Math.round(vs.strength) + ' %';
+  $('#vv_strength').classList.toggle('changed', vs.strength !== lutStrength($('#vLut').value));
+}
+$('#vs_strength').oninput = e => { vs.strength = +e.target.value; vShowStrength(); markVTabs(); vChanged(); };
 
 function vQuery(extra = {}) {
-  return new URLSearchParams({lut: $('#vLut').value, t: vs.t, ...vs.params, ...extra}).toString();
+  return new URLSearchParams({lut: $('#vLut').value, t: vs.t, ...vs.params,
+    ...($('#vLut').value ? {strength: vs.strength} : {}), ...extra}).toString();
 }
 async function vFetch(url, what) {
   const spin = $('#vSpin');
@@ -869,7 +1084,8 @@ $('#vPlay').onclick = e => busy(e.currentTarget, async () => {
 
 async function startVideo(btn, ids) {
   await busy(btn, async () => {
-    const job = await post('/api/video/process', {asset_ids: ids, lut: $('#vLut').value || null, params: vs.params});
+    const job = await post('/api/video/process', {asset_ids: ids, lut: $('#vLut').value || null,
+      params: {...vs.params, ...($('#vLut').value ? {strength: vs.strength} : {})}});
     toast(`Started: ${job.label}. Progress shows above the videos.`);
     vs.sel.clear(); updateRenderBtn(); loadVideoJobs(); setTimeout(loadVideos, 1500);
   });
@@ -935,7 +1151,10 @@ function renderFavLooks() {
       ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
   document.querySelectorAll('[data-flook]').forEach(b => b.onclick = () => { fav.lut = b.dataset.flook; renderFavLooks(); favChanged(); });
 }
-function favChanged() { favState(); clearTimeout(fav.timer); fav.timer = setTimeout(favPreview, 350); }
+function favStrengthNote() {
+  $('#favStrength').textContent = fav.lut ? `Strength ${Math.round(lutStrength(fav.lut))} %: this look's default, used by automatic runs. Change it on the LUTs page.` : '';
+}
+function favChanged() { favStrengthNote(); favState(); clearTimeout(fav.timer); fav.timer = setTimeout(favPreview, 350); }
 function favPreview() {
   const a = state.assets.find(x => x.id === state.current) || state.assets[0], img = $('#favImg');
   if (!a) { img.removeAttribute('src'); $('#favSpin').style.display = 'none';
@@ -952,7 +1171,7 @@ async function openFavPage() {
   if (!state.luts.length) await loadLuts();
   if (!state.assets.length) await loadManual();
   fav.lut = state.favorite; fav.params = {...state.favParams};
-  renderFavLooks(); SLIDERS.forEach(([k]) => fShow(k)); favState(); favPreview();
+  renderFavLooks(); SLIDERS.forEach(([k]) => fShow(k)); favStrengthNote(); favState(); favPreview();
 }
 SLIDERS.forEach(([k]) => {
   $('#fs_' + k).oninput = e => { fav.params[k] = parseFloat(e.target.value); fShow(k); favChanged(); };
