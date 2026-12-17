@@ -1,10 +1,13 @@
 services:
   lut-studio:
+    # Ready-made image, built on GitHub for every release. ./update.sh pulls the version in VERSION;
+    # without it, `docker compose pull` gets the newest ("latest").
+    image: ${LUT_STUDIO_IMAGE:-ghcr.io/icysweet69/immich-lut-studio}:${APP_VERSION:-latest}
+    # Kept so you can build the image yourself instead: ./update.sh --build (or docker compose build).
     build:
       context: .
       args:
         APP_VERSION: ${APP_VERSION:-dev}
-    image: immich-lut-studio:${APP_VERSION:-dev}
     container_name: immich-lut-studio
     env_file: .env
     ports:

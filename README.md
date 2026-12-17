@@ -37,12 +37,21 @@ Current version: see `VERSION` (also shown in the web page header and on the log
 ## 2. Install
 
 ```bash
-# copy the folder to the VM, e.g. into /opt
-cd /opt/immich-lut-studio
+cd /opt
+git clone https://github.com/icysweet69/Immich-Lut-Studio.git immich-lut-studio
+cd immich-lut-studio
 cp .env.example .env
 nano .env            # fill in IMMICH_URL, IMMICH_API_KEY, SESSION_SECRET
-./update.sh          # builds the image and starts the container
+./update.sh          # downloads the ready-made image and starts the container
 ```
+
+`./update.sh` pulls the published image `ghcr.io/icysweet69/immich-lut-studio:<version>` for the
+version in `VERSION`, which takes seconds. If that version has no published image yet, it builds the
+image on your machine instead (a few minutes). To always build it yourself, run `./update.sh --build`.
+
+Without `update.sh`, plain Docker Compose works too: `docker compose pull && docker compose up -d`
+uses the newest published image (`latest`). The image is built for amd64 (x86-64) machines; on other
+machines (e.g. ARM) use `./update.sh --build`.
 
 Then open `http://<vm-ip>:8080` in a browser **on your home network**.
 
@@ -214,10 +223,11 @@ intensity at full size; the pattern itself is new).
 2. Run `./update.sh`.
 3. The new version number appears in the page header. `CHANGELOG.md` lists what changed.
 
-If you keep the folder in git: `git pull && ./update.sh`.
+If you installed with `git clone`: `git pull && ./update.sh`.
+With plain Docker Compose: `docker compose pull && docker compose up -d`.
 
 **Going back to an older version:** put the old files back and run `./update.sh` again.
-Older images also stay on the machine as `immich-lut-studio:<version>`. Before an update changes stored data,
+Older images also stay on the machine as `ghcr.io/icysweet69/immich-lut-studio:<version>`. Before an update changes stored data,
 LUT Studio copies `data/state.db` to `data/state.db.before-schema-N`; older versions also run on the upgraded
 database (new data is only in new tables), so a backup copy is only needed if you want the old state exactly.
 
@@ -299,12 +309,26 @@ It is an unofficial community project, not affiliated with or endorsed by Immich
   affiliated with Kodak or anyone else.
 * **LUTs you upload** stay under their own licences. Many free film LUTs may be used but not
   redistributed, so don't commit them to a fork.
-* **Libraries** are not part of this repository; they are downloaded when you build the image:
+* **Libraries** are not part of this repository; they are downloaded when the image is built:
   FastAPI (MIT), Uvicorn (BSD-3), python-multipart (Apache-2.0), itsdangerous (BSD-3),
   Requests (Apache-2.0), NumPy (BSD-3), Pillow (MIT-CMU), pillow-heif (BSD-3, its wheels bundle
   libheif/libde265 under LGPL), rawpy (MIT, bundles LibRaw under LGPL-2.1/CDDL-1.0), and from
   Debian ffmpeg (LGPL/GPL) and ExifTool (Perl Artistic/GPL). If you publish a built Docker image,
   those licences apply to the image.
+
+### The published Docker image
+
+The image on `ghcr.io/icysweet69/immich-lut-studio` is built by GitHub Actions
+(`.github/workflows/docker-image.yml`) from this repository's `Dockerfile`, unchanged, for each release.
+Besides LUT Studio's own code (MIT) it contains the `python:3.12-slim` base image (Debian), the Python
+libraries listed above, and **ffmpeg** and **ExifTool**, installed unmodified from Debian's package
+archive (`apt-get install ffmpeg libimage-exiftool-perl`). ffmpeg is distributed under the GPL/LGPL and
+ExifTool under the GPL or Perl Artistic License. Their complete source code is available from Debian:
+<https://sources.debian.org/src/ffmpeg/> and <https://sources.debian.org/src/libimage-exiftool-perl/>
+(or `apt-get source ffmpeg libimage-exiftool-perl` on a Debian system with source repositories enabled);
+the exact package versions in an image are listed by
+`docker run --rm --entrypoint dpkg-query ghcr.io/icysweet69/immich-lut-studio -W ffmpeg libimage-exiftool-perl`.
+Licence texts for the Debian packages are inside the image under `/usr/share/doc/<package>/copyright`.
 
 ## Roadmap
 

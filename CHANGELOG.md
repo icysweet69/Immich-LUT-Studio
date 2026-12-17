@@ -7,6 +7,14 @@ All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 ### Added
 - MIT `LICENSE` and a "License / Third-party software" section in the README (documentation only, no app change).
 - README note: unofficial community project, not affiliated with or endorsed by Immich or FUTO.
+- **Ready-made Docker image**: a GitHub Actions workflow builds the image for every published release and pushes it to
+  `ghcr.io/icysweet69/immich-lut-studio` (tags: version and `latest`, amd64).
+- README: install from the image, and where the source of the GPL components (ffmpeg, ExifTool from Debian) is.
+
+### Changed
+- `docker-compose.yml` uses the published image; the `build:` section stays for building it yourself.
+- `./update.sh` now pulls the image for the version in `VERSION` and only builds locally if there is none
+  (or with `./update.sh --build`). Local images are now named `ghcr.io/icysweet69/immich-lut-studio:<version>`.
 
 ## [0.7.0] - 2026-12-17
 
