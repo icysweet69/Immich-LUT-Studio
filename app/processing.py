@@ -1,12 +1,15 @@
 """RAW development, LUT, grain and vignette.
 
-Pipeline:
+Pipeline (render):
   RAW -> neutral linear conversion (camera white balance, no auto brightness)
       -> exposure / white-balance sliders (linear light)
-      -> sRGB -> LUT -> vignette -> grain -> JPEG
+      -> halation and bloom (linear light)
+      -> sRGB -> LUT (with strength) -> vignette -> grain -> border -> JPEG
 """
+import hashlib
 import os
 import subprocess
+from collections import OrderedDict
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -98,6 +101,11 @@ def sniff(path):
 
 def decode(path, half_size=False):
     """Return a linear float32 RGB image (H, W, 3) in 0..1."""
+    return decode_info(path, half_size)[0]
+
+
+def decode_info(path, half_size=False):
+    """Like decode, plus the (height, width) of the full-size picture (also for half_size)."""
     try:
         import rawpy
         with rawpy.imread(path) as raw:
@@ -109,7 +117,15 @@ def decode(path, half_size=False):
                 half_size=half_size,
                 output_color=rawpy.ColorSpace.sRGB,
             )
-        return rgb.astype(np.float32) / 65535.0
+            sz = raw.sizes
+        full = rgb.shape[:2]
+        if half_size:
+            fh, fw = sz.height, sz.width
+            if sz.flip in (5, 6):
+                fh, fw = fw, fh
+            full = (fh, fw) if abs(fh / fw - rgb.shape[0] / rgb.shape[1]) < 0.02 else \
+                (rgb.shape[0] * 2, rgb.shape[1] * 2)
+        return rgb.astype(np.float32) / 65535.0, full
     except Exception as raw_error:
         # Not a RAW file (e.g. JPEG/HEIC from a phone): open it normally.
         try:
@@ -120,9 +136,10 @@ def decode(path, half_size=False):
                 f"RAW reader: {type(raw_error).__name__}: {raw_error}. "
                 f"Image reader: {img_error}"
             ) from img_error
+        full = (img.height, img.width)
         if half_size:
             img.thumbnail((img.width // 2, img.height // 2))
-        return _srgb_to_linear(np.asarray(img, np.float32) / 255.0)
+        return _srgb_to_linear(np.asarray(img, np.float32) / 255.0), full
 
 
 def resize_linear(lin, max_side):
@@ -154,15 +171,6 @@ def _apply_lut(rgb, lut):
     return c0 * (1 - fb) + c1 * fb
 
 
-def _grain_field(h, w, seed):
-    """Soft, film-like monochrome noise, scaled to the image size."""
-    rng = np.random.default_rng(seed)
-    scale = max(1.0, min(h, w) / 1400.0) * 1.3
-    sh, sw = int(h / scale) + 2, int(w / scale) + 2
-    small = rng.standard_normal((sh, sw)).astype(np.float32)
-    return np.asarray(Image.fromarray(small, "F").resize((w, h), Image.BILINEAR), np.float32)
-
-
 def wb_gain(p, base_ev=None):
     """Per-channel multiplier (linear light) for the exposure/temperature/tint sliders."""
     ev = config.BASE_EXPOSURE_EV if base_ev is None else base_ev
@@ -182,51 +190,323 @@ def vignette_factor(h, w, strength):
     return 1 - strength * 0.75 * np.power(d, 2.2)
 
 
-def render(lin, lut=None, params=None, seed=None):
-    """Develop a linear image. Returns uint8 RGB (H, W, 3)."""
-    p = clean_params(params)
-    h, w = lin.shape[:2]
-    wb = wb_gain(p)
+# ---------------- shared pipeline ----------------
+# One function renders previews (any size), 100 % crops, the Compare grid, manual, set and
+# automatic runs. Everything that depends on position or size is defined relative to the
+# photo's full-resolution frame (short edge), so a small preview is a scaled-down final file.
 
-    vig = p["vignette"] / 100.0
-    grain = p["grain"] / 100.0
-    field = _grain_field(h, w, seed) if grain > 0 else None
-    xs = (np.arange(w, dtype=np.float32) - w / 2) / (w / 2)
-    aspect = h / w
+def seed_for(asset_id):
+    """Grain pattern seed: different per photo, the same every time for one photo."""
+    return int(hashlib.sha256(str(asset_id).encode()).hexdigest()[:8], 16)
 
-    out = np.empty((h, w, 3), np.uint8)
-    for y0 in range(0, h, ROWS):
-        y1 = min(h, y0 + ROWS)
-        block = lin[y0:y1] * wb
-        block = _linear_to_srgb(block)
-        if lut is not None:
-            block = apply_look(block.reshape(-1, 3), lut, p.get("strength", 100.0)).reshape(block.shape)
-        if vig > 0:
-            ys = (np.arange(y0, y1, dtype=np.float32) - h / 2) / (h / 2) * aspect
-            d = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(1 + aspect ** 2)
-            block *= (1 - vig * 0.75 * np.power(d, 2.2))[..., None]
-        if field is not None:
-            luma = block @ LUMA
-            weight = np.clip(4 * luma * (1 - luma), 0.15, 1.0)
-            block += (field[y0:y1] * grain * 0.11 * weight)[..., None]
-        out[y0:y1] = np.clip(block * 255 + 0.5, 0, 255).astype(np.uint8)
+
+def _resize_f(a, size, box=None, resample=Image.BICUBIC):
+    """Resize one float channel (H, W) to size (w, h); box = source area (floats allowed)."""
+    img = Image.fromarray(np.ascontiguousarray(a, np.float32), "F")
+    return np.asarray(img.resize(size, resample, box=box), np.float32)
+
+
+def _resize_rgb(a, size, box=None, resample=Image.BICUBIC):
+    return np.stack([_resize_f(a[..., c], size, box, resample) for c in range(a.shape[2])], -1)
+
+
+def _gauss1d(a, sigma, axis):
+    r = int(3 * sigma + 0.5)
+    if r < 1:
+        return a
+    r = min(r, a.shape[axis] - 1)
+    x = np.arange(-r, r + 1, dtype=np.float32)
+    k = np.exp(-0.5 * (x / sigma) ** 2)
+    k /= k.sum()
+    pad = [(0, 0)] * a.ndim
+    pad[axis] = (r, r)
+    ap = np.pad(a, pad, mode="reflect")
+    out = np.zeros_like(a)
+    n = a.shape[axis]
+    sl = [slice(None)] * a.ndim
+    for i, kv in enumerate(k):
+        sl[axis] = slice(i, i + n)
+        out += kv * ap[tuple(sl)]
     return out
 
+
+def _blur(a, sigma):
+    """Smooth Gaussian blur (sigma in pixels). Wide blurs run on a smaller copy."""
+    if sigma <= 0.3:
+        return a
+    if sigma > 6:
+        f = sigma / 4.0
+        h, w = a.shape[:2]
+        sw, sh = max(16, int(round(w / f))), max(16, int(round(h / f)))
+        rs = _resize_rgb if a.ndim == 3 else _resize_f
+        small = rs(a, (sw, sh), resample=Image.BOX)
+        small = _blur(small, sigma * sw / w)
+        return rs(small, (w, h))
+    return _gauss1d(_gauss1d(a, sigma, 0), sigma, 1)
+
+
+def _smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / max(e1 - e0, 1e-6), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+HAL_RED = np.array([1.0, 0.13, 0.04], np.float32)
+HAL_ORANGE = np.array([1.0, 0.45, 0.08], np.float32)
+HAL_GAIN = 2.2     # halation at strength 100
+BLOOM_GAIN = 0.9   # bloom at strength 100
+BLOOM_THRESHOLD = 0.35  # linear light (about 63 % in sRGB)
+
+
+def halation_sigma(size):
+    return 0.0025 + 0.03 * (size / 100.0) ** 1.5      # fraction of the short edge
+
+
+def bloom_sigma(size):
+    return 0.006 + 0.09 * (size / 100.0) ** 1.5
+
+
+def glow_layer(context, wb, s):
+    """Halation + bloom in linear light, worked out on a small copy of the whole photo
+    (its size depends only on the glow size, so previews and full-size files match).
+    Returns the linear RGB to add, at work resolution, or None."""
+    hal, blo = s["halation"], s["bloom"]
+    on_h, on_b = hal["strength"] > 0, blo["strength"] > 0
+    if not (on_h or on_b):
+        return None
+    sig = min([halation_sigma(hal["size"])] * on_h + [bloom_sigma(blo["size"])] * on_b)
+    ch, cw = context.shape[:2]
+    work_short = int(np.clip(4.0 / sig, 64, 768))
+    scale = min(1.0, work_short / min(ch, cw))
+    size = (max(8, int(round(cw * scale))), max(8, int(round(ch * scale))))
+    small = _resize_rgb(context, size, resample=Image.BOX) * wb
+    short = min(size)
+    Y = small @ LUMA
+    add = np.zeros_like(small)
+    if on_h:
+        thr = float(_srgb_to_linear(np.float32(0.5 + 0.5 * hal["threshold"] / 100.0)))
+        S = Y * _smoothstep(thr * 0.55, thr, Y)
+        sp = halation_sigma(hal["size"]) * short
+        H = 0.6 * _blur(S, sp) + 0.4 * _blur(S, 3 * sp)
+        halo = np.maximum(H - S, 0.0)  # around bright areas, not inside them
+        col = HAL_RED + (HAL_ORANGE - HAL_RED) * (hal["hue"] / 100.0)
+        add += (hal["strength"] / 100.0 * HAL_GAIN) * halo[..., None] * col
+    if on_b:
+        B = small * _smoothstep(BLOOM_THRESHOLD * 0.4, BLOOM_THRESHOLD, Y)[..., None]
+        sp = bloom_sigma(blo["size"]) * short
+        add += (blo["strength"] / 100.0 * BLOOM_GAIN) * (0.6 * _blur(B, sp) + 0.4 * _blur(B, 2.5 * sp))
+    return add
+
+
+GRAIN_GAIN = 0.081  # calibrated: the new grain at the old slider value has the same strength (std) as before
+_lattices = OrderedDict()
+
+
+def grain_cell(size):
+    return 0.0004 * 2.0 ** (size / 25.0)  # fraction of the short edge; 30 = old grain size
+
+
+def _grain_lattice(fh, fw, g, seed, colour):
+    """Noise on a grid of film "grains" laid over the full-size frame: two scales mixed
+    (irregular clumps), softened, normalised. Same seed + settings = same pattern."""
+    key = (fh, fw, g["size"], g["softness"], seed, colour)
+    if key in _lattices:
+        _lattices.move_to_end(key)
+        return _lattices[key]
+    cell = grain_cell(g["size"]) * min(fh, fw)
+    lh, lw = int(fh / cell) + 7, int(fw / cell) + 7
+    rng = np.random.default_rng(seed)
+    fields = []
+    for _ in range(4 if colour else 1):
+        f = rng.standard_normal((lh, lw), dtype=np.float32) * 0.8
+        coarse = rng.standard_normal((lh // 2 + 3, lw // 2 + 3), dtype=np.float32)
+        f += 0.6 * _resize_f(coarse, (lw, lh), box=(0, 0, lw / 2, lh / 2), resample=Image.BILINEAR)
+        f = _blur(f, 1.2 * g["softness"] / 100.0)
+        f -= f.mean()
+        f /= max(float(f.std()), 1e-6)
+        fields.append(f)
+    out = (cell, fields)
+    _lattices[key] = out
+    while len(_lattices) > 3:
+        _lattices.popitem(last=False)
+    return out
+
+
+def clean_settings(s, lut_id=None):
+    from . import look
+    return look.clean(s, lut_id)
+
+
+def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, context=None, border=True):
+    """Develop a linear image (H, W, 3) into uint8 RGB.
+
+    frame   = (height, width) of the full-size photo (default: lin's own size)
+    region  = (x0, y0, x1, y1) of the frame that lin shows (default: all of it; a 100 % crop
+              passes its box), context = whole-photo linear image for halation/bloom when
+              lin is only a crop. border=False leaves the border out (crops).
+    Order: exposure/WB -> halation/bloom -> sRGB -> LUT -> vignette -> grain -> border.
+    """
+    s = clean_settings(settings)
+    h, w = lin.shape[:2]
+    fh, fw = frame or (h, w)
+    x0, y0, x1, y1 = region or (0, 0, fw, fh)
+    wb = wb_gain(s)
+    strength = s["strength"] if s["strength"] is not None else 100.0
+
+    glow = glow_layer(lin if context is None else context, wb, s)
+    if glow is not None:
+        gh, gw = glow.shape[:2]
+        gsx, gsy = gw / fw, gh / fh
+
+    vig = s["vignette"] / 100.0
+    xs = (x0 + np.arange(w, dtype=np.float32) * ((x1 - x0) / w) - fw / 2) / (fw / 2)
+    aspect = fh / fw
+
+    g = s["grain"]
+    gamt = g["strength"] / 100.0
+    if gamt > 0:
+        cell, fields = _grain_lattice(fh, fw, g, seed, g["colour"] > 0)
+        c = g["colour"] / 100.0
+        mix = (1 - c, c, 1.0 / np.hypot(1 - c, c))
+
+    out = np.empty((h, w, 3), np.uint8)
+    for r0 in range(0, h, ROWS):
+        r1 = min(h, r0 + ROWS)
+        fy0 = y0 + r0 * (y1 - y0) / h
+        fy1 = y0 + r1 * (y1 - y0) / h
+        block = lin[r0:r1] * wb
+        if glow is not None:
+            gbox = (x0 * gsx, fy0 * gsy, x1 * gsx, fy1 * gsy)
+            block += np.maximum(_resize_rgb(glow, (w, r1 - r0), box=gbox), 0.0)
+        block = _linear_to_srgb(block)
+        if lut is not None:
+            block = apply_look(block.reshape(-1, 3), lut, strength).reshape(block.shape)
+        if vig > 0:
+            ys = (y0 + np.arange(r0, r1, dtype=np.float32) * ((y1 - y0) / h) - fh / 2) / (fh / 2) * aspect
+            d = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(1 + aspect ** 2)
+            block *= (1 - vig * 0.75 * np.power(d, 2.2))[..., None]
+        if gamt > 0:
+            box = (x0 / cell + 3, fy0 / cell + 3, x1 / cell + 3, fy1 / cell + 3)
+            luma = block @ LUMA
+            weight = np.clip(4 * luma * (1 - luma), 0.15, 1.0) * (gamt * GRAIN_GAIN)
+            mono = _resize_f(fields[0], (w, r1 - r0), box=box)
+            if len(fields) == 1:
+                block += (mono * weight)[..., None]
+            else:
+                for ch in range(3):
+                    n = (mix[0] * mono + mix[1] * _resize_f(fields[ch + 1], (w, r1 - r0), box=box)) * mix[2]
+                    block[..., ch] += n * weight
+        out[r0:r1] = np.clip(block * 255 + 0.5, 0, 255).astype(np.uint8)
+    if border:
+        from . import look
+        if look.has_border(s):
+            out = add_border(out, s["border"], min(h, w) / min(fh, fw))
+    return out
+
+
+# ---------------- film border ----------------
+def _hex(c):
+    return np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)
+
+
+def border_layout(w, h, b, px_scale=1.0):
+    """Pixel sizes of the border around a w x h photo. % values are of the photo's short
+    edge; pixel values are full-size pixels (px_scale shrinks them for previews).
+    The format only ever adds border (split evenly), never takes any away."""
+    from . import look
+    short = min(w, h)
+    conv = (lambda v: v / 100.0 * short) if b["unit"] == "pct" else (lambda v: v * px_scale)
+    t, bo, l, r = (int(round(conv(b[k]))) for k in ("top", "bottom", "left", "right"))
+    line = int(round(conv(b["line"]))) if b["line"] > 0 else 0
+    if b["line"] > 0:
+        line = max(1, line)
+    radius = min(conv(b["radius"]), short / 2.0)
+    W, H = w + l + r, h + t + bo
+    ex = ey = 0
+    ratio = look.FORMATS.get(b["format"])
+    if ratio:
+        o = b["orient"]
+        portrait = h > w if o == "auto" else o == "portrait"
+        ratio = min(ratio, 1 / ratio) if portrait else max(ratio, 1 / ratio)
+        if W / H < ratio:
+            ex = max(0, int(round(H * ratio)) - W)
+        else:
+            ey = max(0, int(round(W / ratio)) - H)
+        l += ex // 2
+        r += ex - ex // 2
+        t += ey // 2
+        bo += ey - ey // 2
+    return {"top": t, "bottom": bo, "left": l, "right": r, "line": line, "radius": radius,
+            "width": w + l + r, "height": h + t + bo, "extra_x": ex, "extra_y": ey}
+
+
+def _rrect_alpha(xs, ys, x0, y0, x1, y1, r):
+    """Coverage (0..1) of a rounded rectangle [x0,x1)x[y0,y1) at pixel centres."""
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    hx, hy = (x1 - x0) / 2 - r, (y1 - y0) / 2 - r
+    qx = np.abs(xs + 0.5 - cx) - hx
+    qy = np.abs(ys + 0.5 - cy) - hy
+    sdf = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
+    return np.clip(0.5 - sdf, 0.0, 1.0)
+
+
+def add_border(rgb8, b, px_scale=1.0):
+    """Put the photo on a coloured card. The photo keeps every pixel (only optional
+    rounded corners hide its very corners)."""
+    h, w = rgb8.shape[:2]
+    L = border_layout(w, h, b, px_scale)
+    W, H, t, l, lt, rad = L["width"], L["height"], L["top"], L["left"], L["line"], L["radius"]
+    if W == w and H == h and rad <= 0:
+        return rgb8
+    canvas = np.empty((H, W, 3), np.uint8)
+    canvas[:] = _hex(b["color"])
+    if lt:
+        canvas[max(0, t - lt):min(H, t + h + lt), max(0, l - lt):min(W, l + w + lt)] = _hex(b["line_color"])
+    canvas[t:t + h, l:l + w] = rgb8
+    if rad > 0:
+        ro = rad + lt
+        n = int(np.ceil(ro)) + 2
+        bg = _hex(b["color"]).astype(np.float32)
+        lc = _hex(b["line_color"]).astype(np.float32)
+        ox0, oy0, ox1, oy1 = l - lt, t - lt, l + w + lt, t + h + lt
+        for cx, cy in ((ox0, oy0), (ox1 - n, oy0), (ox0, oy1 - n), (ox1 - n, oy1 - n)):
+            px0, py0 = max(0, cx), max(0, cy)
+            px1, py1 = min(W, cx + n), min(H, cy + n)
+            if px1 <= px0 or py1 <= py0:
+                continue
+            ys, xs = np.mgrid[py0:py1, px0:px1].astype(np.float32)
+            a_in = _rrect_alpha(xs, ys, l, t, l + w, t + h, rad)[..., None]
+            col = np.broadcast_to(bg, a_in.shape[:2] + (3,)).copy()
+            if lt:
+                a_out = _rrect_alpha(xs, ys, l - lt, t - lt, l + w + lt, t + h + lt, ro)[..., None]
+                col = col * (1 - a_out) + lc * a_out
+            iy = np.clip(np.arange(py0, py1) - t, 0, h - 1)
+            ix = np.clip(np.arange(px0, px1) - l, 0, w - 1)
+            photo = rgb8[iy][:, ix].astype(np.float32)
+            col = col * (1 - a_in) + photo * a_in
+            canvas[py0:py1, px0:px1] = np.clip(col + 0.5, 0, 255).astype(np.uint8)
+    return canvas
 
 def save_jpeg(rgb8, path, quality=None):
     Image.fromarray(rgb8).save(path, "JPEG", quality=quality or config.JPEG_QUALITY,
                                subsampling=0, optimize=False)
 
 
-def copy_metadata(src, dst):
-    """Copy all EXIF/XMP from the original into the JPEG (date, camera, GPS ...)."""
+def copy_metadata(src, dst, size=None):
+    """Copy all EXIF/XMP from the original into the JPEG (date, camera, GPS ...).
+    size = (width, height) of the new JPEG: written into the EXIF image size tags."""
     cmd = [
         "exiftool", "-q", "-q", "-overwrite_original", "-m",
         "-TagsFromFile", src, "-all:all",
         "--PreviewImage", "--ThumbnailImage", "--JpgFromRaw", "--OtherImage",
         "-Orientation#=1",  # pixels are already rotated
-        dst,
     ]
+    if size:
+        w, h = size
+        cmd += [f"-ExifIFD:ExifImageWidth#={w}", f"-ExifIFD:ExifImageHeight#={h}",
+                "-IFD0:ImageWidth=", "-IFD0:ImageHeight=",
+                "-XMP-exif:PixelXDimension=", "-XMP-exif:PixelYDimension=",
+                "-XMP-tiff:ImageWidth=", "-XMP-tiff:ImageLength="]
+    cmd.append(dst)
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if res.returncode not in (0, 1):
         raise RuntimeError(f"exiftool failed: {res.stderr.strip()[:300]}")

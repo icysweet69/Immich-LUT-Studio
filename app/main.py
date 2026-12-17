@@ -8,7 +8,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, config, db, lutconvert, luts, processing, video, worker
+import json
+
+from . import __version__, config, db, look, lutconvert, luts, processing, recipes, video, worker
 from .immich import UUID_RE, client
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -49,7 +51,7 @@ app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET,
 def startup():
     db.init()
     db.log(f"LUT Studio v{__version__} starting (login mode: {config.AUTH_MODE})")
-    backup = db.migrate()
+    backup = db.migrate(recipes.from_old_favourite)
     if backup:
         db.log(f"Stored data upgraded to schema {db.SCHEMA} (backup: {os.path.basename(backup)})")
     try:
@@ -68,11 +70,13 @@ def startup():
         db.log(f"Connected to Immich. Watching '{config.AUTO_ALBUM}' every {config.POLL_SECONDS}s.")
     except Exception as e:
         db.log(f"Cannot reach Immich yet: {e}", "error")
-    if not db.get_setting("favorite_lut"):
+    if not recipes.favorite_id():  # fresh install: start with the built-in default look
         ids = [l["id"] for l in luts.list_luts()]
         default = "builtin:Disposable Flash.cube"
         if ids:
-            db.set_setting("favorite_lut", default if default in ids else ids[0])
+            lut = default if default in ids else ids[0]
+            recipes.create("Favourite (" + lut.split(":", 1)[1].rsplit(".", 1)[0] + ")",
+                           recipes.from_old_favourite(lut, {}))
     v = video.ffmpeg_version()
     db.log(f"Video support: ffmpeg {v}" if v else "Video support is NOT available (ffmpeg missing).",
            "info" if v else "error")
@@ -185,8 +189,7 @@ def status():
         "version": __version__,
         "immich_ok": ok,
         "auto_enabled": db.get_setting("auto_enabled", True),
-        "favorite_lut": db.get_setting("favorite_lut"),
-        "favorite_params": processing.clean_params(db.get_setting("favorite_params")),
+        "favorite_recipe": recipes.favorite_id(),
         "auto_album": config.AUTO_ALBUM,
         "manual_album": config.MANUAL_ALBUM,
         "poll_seconds": config.POLL_SECONDS,
@@ -241,49 +244,91 @@ def thumb(asset_id: str, size: str = "thumbnail"):
     return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400"})
 
 
-@app.get("/api/preview/{asset_id}")
-def preview(asset_id: str, lut: str = "", exposure: float = 0, temp: float = 0, tint: float = 0,
-            grain: float = 0, vignette: float = 0, size: int = 1200, before: bool = False,
-            strength: float | None = None):
-    _check_id(asset_id)
-    size = max(200, min(1600, size))
-    params = {"exposure": exposure, "temp": temp, "tint": tint, "grain": grain, "vignette": vignette,
-              "strength": strength}
+def _settings_arg(s):
+    if not s:
+        return {}
     try:
-        data = worker.render_preview(asset_id, lut or None, params, size, before)
+        v = json.loads(s)
+    except ValueError:
+        raise HTTPException(400, "Bad settings")
+    if not isinstance(v, dict):
+        raise HTTPException(400, "Bad settings")
+    return v
+
+
+def _render_errors(fn, what="Preview"):
+    try:
+        return fn()
     except worker.OutOfScope as e:
         raise HTTPException(403, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
-        db.log(f"Preview failed for {asset_id}: {e}", "error")
-        raise HTTPException(502, f"Preview failed: {e}")
+        db.log(f"{what} failed: {e}", "error")
+        raise HTTPException(502, f"{what} failed: {e}")
+
+
+@app.get("/api/preview/{asset_id}")
+def preview(asset_id: str, s: str = "", size: int = 1200, before: bool = False):
+    """Preview with complete settings (s = JSON, see look.py). The header X-Final-Size
+    gives the size of the finished JPEG (border included)."""
+    _check_id(asset_id)
+    size = max(160, min(1600, size))
+    settings = _settings_arg(s)
+    data, info = _render_errors(lambda: worker.render_preview(asset_id, settings, size, before))
+    return Response(data, media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store", "X-Final-Size": "%dx%d" % info["final"],
+                             "X-Photo-Size": "%dx%d" % info["photo"], "X-Format-Extra": "%dx%d" % info["extra"]})
+
+
+@app.get("/api/crop/{asset_id}")
+def crop(asset_id: str, s: str = "", cx: float = 0.5, cy: float = 0.5, w: int = 900, h: int = 640,
+         before: bool = False):
+    """100 % view of the full-size result around (cx, cy), to judge grain."""
+    _check_id(asset_id)
+    settings = _settings_arg(s)
+    w, h = max(100, min(1600, w)), max(100, min(1600, h))
+    cx, cy = min(1.0, max(0.0, cx)), min(1.0, max(0.0, cy))
+    data = _render_errors(lambda: worker.render_crop(asset_id, settings, cx, cy, w, h, before), "100 % view")
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 class ProcessBody(BaseModel):
     asset_ids: list[str]
-    lut: str | None = None
+    settings: dict | None = None
+    recipe: str | None = None     # recipe name, kept in the history
+    lut: str | None = None        # older clients: LUT + flat params
     params: dict = {}
 
 
-@app.post("/api/process")
-def process(body: ProcessBody):
-    for a in body.asset_ids:
+def _manual_only(ids, what="picture(s)"):
+    for a in ids:
         _check_id(a)
-    if not body.asset_ids:
-        raise HTTPException(400, "No pictures selected")
-    # Manual runs may only take pictures from the manual input album.
+    if not ids:
+        raise HTTPException(400, "Nothing selected")
+    # Manual runs and sets may only take pictures from the manual input album.
     try:
         manual = worker.input_scope(fresh=True)["manual"]
     except Exception as e:
         raise HTTPException(502, f"Immich: {e}")
-    outside = [a for a in body.asset_ids if a not in manual]
+    outside = [a for a in ids if a not in manual]
     if outside:
-        db.log(f"Refused to process {len(outside)} picture(s) that are not in "
-               f"'{config.MANUAL_ALBUM}'", "warning")
-        raise HTTPException(403, f"{len(outside)} picture(s) are not in '{config.MANUAL_ALBUM}'")
-    return worker.submit_manual(body.asset_ids, body.lut, body.params)
+        db.log(f"Refused to process {len(outside)} {what} that are not in '{config.MANUAL_ALBUM}'", "warning")
+        raise HTTPException(403, f"{len(outside)} {what} are not in '{config.MANUAL_ALBUM}'")
+
+
+def _check_lut(settings):
+    lut = (settings or {}).get("lut")
+    if lut and not recipes.lut_exists(lut):
+        raise HTTPException(400, f"The LUT '{lut.split(':', 1)[-1]}' is missing")
+
+
+@app.post("/api/process")
+def process(body: ProcessBody):
+    _manual_only(body.asset_ids)
+    settings = body.settings if body.settings is not None else dict(body.params, lut=body.lut)
+    _check_lut(settings)
+    return worker.submit_manual(body.asset_ids, look.clean(settings), body.recipe)
 
 
 @app.get("/api/jobs")
@@ -316,46 +361,131 @@ def lut_list():
     return luts.list_luts()
 
 
-class Fav(BaseModel):
-    id: str
-
-
-@app.post("/api/luts/favorite")
-def lut_favorite(body: Fav):
+# ---------------- recipes ----------------
+def _recipe_errors(fn):
     try:
-        luts.load(body.id)
-    except Exception:
-        raise HTTPException(404, "Unknown LUT")
-    db.set_setting("favorite_lut", body.id)
-    db.log(f"Favourite LUT is now '{body.id.split(':', 1)[1]}'")
+        return fn()
+    except recipes.RecipeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/recipes")
+def recipe_list():
+    return recipes.list_all()
+
+
+class RecipeBody(BaseModel):
+    name: str | None = None
+    settings: dict | None = None
+
+
+@app.post("/api/recipes")
+def recipe_create(body: RecipeBody):
+    _check_lut(body.settings)
+    r = _recipe_errors(lambda: recipes.create(body.name, body.settings or {}))
+    db.log(f"Recipe '{r['name']}' created: {look.summary(look.clean(r['settings']))}")
+    return r
+
+
+@app.put("/api/recipes/{rid}")
+def recipe_update(rid: str, body: RecipeBody):
+    if body.settings is not None:
+        _check_lut(body.settings)
+    old = _recipe_errors(lambda: recipes.get(rid))
+    r = _recipe_errors(lambda: recipes.update(rid, body.name, body.settings))
+    if body.name is not None and body.name != old["name"]:
+        db.log(f"Recipe '{old['name']}' renamed to '{r['name']}'")
+    if body.settings is not None:
+        db.log(f"Recipe '{r['name']}' updated: {look.summary(look.clean(r['settings']))}")
+    return r
+
+
+@app.post("/api/recipes/{rid}/duplicate")
+def recipe_duplicate(rid: str):
+    r = _recipe_errors(lambda: recipes.duplicate(rid))
+    db.log(f"Recipe '{r['name']}' created as a copy")
+    return r
+
+
+@app.delete("/api/recipes/{rid}")
+def recipe_delete(rid: str):
+    r = _recipe_errors(lambda: recipes.delete(rid))
+    db.log(f"Recipe '{r['name']}' deleted")
+    return {"ok": True}
+
+
+@app.post("/api/recipes/{rid}/favorite")
+def recipe_favorite(rid: str):
+    _recipe_errors(lambda: recipes.set_favorite(rid))
+    r = recipes.get(rid)
+    db.log(f"Favourite recipe is now '{r['name']}' (used for automatic runs)")
     return {"ok": True}
 
 
 @app.get("/api/favorite")
 def favorite_get():
-    return {"lut": db.get_setting("favorite_lut"),
-            "params": processing.clean_params(db.get_setting("favorite_params"))}
+    fav = recipes.favorite()
+    return fav or {}
 
 
-class Favorite(BaseModel):
-    lut: str
-    params: dict = {}
+# ---------------- Apply to set ----------------
+class SetItem(BaseModel):
+    asset_id: str
+    name: str | None = None
+    settings: dict
 
 
-@app.post("/api/favorite")
-def favorite_set(body: Favorite):
-    """Save the whole favourite: LUT + sliders. Used for automatic runs and as the editor defaults."""
+class SetBody(BaseModel):
+    items: list[SetItem]
+    reprocess: bool = False
+    label: str | None = None
+
+
+@app.post("/api/sets")
+def set_create(body: SetBody):
+    ids = [i.asset_id for i in body.items]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "A picture is in the set twice")
+    _manual_only(ids)
+    for i in body.items:
+        _check_lut(i.settings)
+    items = [{"asset_id": i.asset_id, "name": i.name, "settings": dict(look.clean(i.settings),
+              **({"_recipe": i.settings["_recipe"]} if isinstance(i.settings.get("_recipe"), str) else {}))}
+             for i in body.items]
+    label = (body.label or f"{len(items)} picture(s)")[:80]
+    db.log(f"Apply to set: {len(items)} picture(s){' (reprocess)' if body.reprocess else ''}")
+    return worker.submit_set(items, body.reprocess, label)
+
+
+@app.get("/api/sets")
+def set_list():
+    return db.list_sets()
+
+
+@app.get("/api/sets/{set_id}")
+def set_get(set_id: str):
+    st = db.get_set(set_id)
+    if not st:
+        raise HTTPException(404, "Unknown set")
+    return st
+
+
+@app.post("/api/sets/{set_id}/retry")
+def set_retry(set_id: str):
     try:
-        luts.load(body.lut)
-    except Exception:
-        raise HTTPException(404, "Unknown LUT")
-    params = processing.clean_params(body.params)
-    params.pop("strength", None)  # strength is saved per LUT (LUTs page), not in the favourite
-    db.set_setting("favorite_lut", body.lut)
-    db.set_setting("favorite_params", params)
-    extras = ", ".join(f"{k} {v:g}" for k, v in params.items() if v) or "no extra settings"
-    db.log(f"Favourite saved: '{body.lut.split(':', 1)[1]}' with {extras}")
-    return favorite_get()
+        worker.retry_set(set_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return db.get_set(set_id)
+
+
+@app.post("/api/sets/{set_id}/undo")
+def set_undo(set_id: str):
+    try:
+        n = worker.undo_set(set_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "undone": n}
 
 
 async def _read_upload(file):
@@ -453,11 +583,19 @@ def lut_trial(id: str, input: str = "normal", ev: float = 0, asset: str = "", st
 
 
 @app.delete("/api/luts/{lut_id:path}")
-def lut_delete(lut_id: str):
+def lut_delete(lut_id: str, force: bool = False):
+    """Refuses (409, naming the recipes) while recipes use the LUT, unless force=1."""
+    users = recipes.using_lut(lut_id)
+    if users and not force:
+        fav = recipes.favorite_id()
+        names = ", ".join(f"'{r['name']}'" + (" (the favourite)" if r["id"] == fav else "") for r in users)
+        raise HTTPException(409, f"Used by recipe {names}")
     try:
         luts.delete_user(lut_id)
     except (ValueError, FileNotFoundError) as e:
         raise HTTPException(400, str(e))
+    db.log(f"LUT '{lut_id.split(':', 1)[-1]}' deleted"
+           + (f"; recipes still naming it: {', '.join(r['name'] for r in users)}" if users else ""))
     return {"ok": True}
 
 

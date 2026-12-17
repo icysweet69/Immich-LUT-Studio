@@ -4,11 +4,13 @@ A small self-hosted add-on for [Immich](https://immich.app) that gives your RAW 
 warm film / disposable-camera look.
 
 * **Automatic:** drop pictures into the album **"To Be Processed (Auto)"**. Every few minutes
-  LUT Studio develops them with your **favourite settings** (look plus grain, vignette, exposure and colour) and puts the JPEG into an album named after
+  LUT Studio develops them with your **favourite recipe** (a complete look: LUT, strength, exposure, colour,
+  halation, bloom, grain, vignette and film border) and puts the JPEG into an album named after
   the day the photo was taken (for example `2026-12-14`).
 * **Manual:** drop pictures into **"To Be Processed (Manual)"** and work on them in the web page.
-  You can pick a LUT, set exposure, white balance, grain and vignette with sliders, and drag a
-  before/after split.
+  You can pick a recipe or a LUT, set exposure, white balance, halation, bloom, grain, vignette and a film
+  border with sliders, drag a before/after split, check grain in a 100 % view, and copy the settings of one
+  photo to a whole set ("Apply to set").
 * Your **RAW originals are never changed.** They stay in your library and only leave the
   "to be processed" album.
 * Finished JPEGs are full resolution and keep **all original metadata** (date, camera, GPS).
@@ -73,12 +75,12 @@ behind a public reverse proxy.
 
 | Page | What it does |
 |---|---|
-| **Manual** | Thumbnails of the manual album. Click one to open the editor: drag the line across the picture to compare before and after, pick a look, and adjust Light, Colour and Film finish. Tick several pictures to process them all with the current settings. |
+| **Manual** | Thumbnails of the manual album. Click one to open the editor: drag the line across the picture to compare before and after. The settings are in tabs: **Look** (recipe, LUT, strength), **Light** (exposure, temperature, tint), **Glow** (halation, bloom), **Film** (grain, vignette) and **Border**. **100 % view** shows the finished photo at full size (tap the small preview to move it). **Apply to set…** copies the settings to other photos. Tick several pictures to process them all with the current settings. |
 | **Video** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
-| **Favourite** | The favourite settings: a look plus Light, Colour and Film finish (grain, vignette). They are used for everything in the auto album (photos and videos) and are the starting values of the photo and video editors, so changing the favourite changes the defaults. A preview shows them on a picture from the manual album; nothing changes until **Save favourite**. In the photo editor, **★ Save as favourite** saves the current look and sliders the same way. |
-| **Compare** | A grid of your pictures × every LUT, to help you choose a favourite. Click ★ to make that look the favourite (the other favourite settings stay). |
-| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). ★ = the favourite look (changing it keeps the favourite's grain and other settings). Each look has a default **strength** (see "Log LUTs and strength" below). |
-| **History** | Everything processed. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. |
+| **Recipes** | Your saved looks, each with a preview: ★ (the favourite), Edit in editor, Rename, Duplicate, Delete. The ★ recipe is used for everything in the auto album and is where the editors start. |
+| **Compare** | A grid of your pictures × every LUT (with the editor's other settings) or × every recipe. Click ★ on a recipe row to make it the favourite. |
+| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). Each LUT has a default **strength** (see "Log LUTs and strength" below). Deleting a LUT that a recipe uses asks first and names the recipe. |
+| **History** | Everything processed, with the recipe used. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. **Sets** lists the "Apply to set" runs: Details shows progress, failures with the reason, **Retry failed** and **Undo this set**. |
 | **Activity** | Connection status, pause/resume automatic processing, "check now", and the log. |
 
 **Built-in looks (all on the warm side):** Disposable Flash (the default favourite),
@@ -116,18 +118,81 @@ it always converts from the original, so changes never stack. Converted looks sh
 **Change input type** button on the LUTs page. Automatic runs, previews and the Compare grid use that default.
 The photo and video editors start at it, and their Strength slider changes it just for that run.
 
+**Recipes**
+
+A recipe saves a complete look under one name: LUT and strength, exposure, white balance, halation, bloom,
+grain, vignette and border. In the editor's Look tab:
+
+* **Recipe** list: picking one loads all its settings. "● changed" appears as soon as a slider differs from
+  the saved recipe, and the changed tabs get a dot.
+* **Reset to recipe**, **Update recipe** (save the changes into it), **Save as new…**, **Make favourite**.
+* Rename, duplicate and delete are on the Recipes page. The favourite can't be deleted (make another one the
+  favourite first).
+* Automatic runs use the favourite recipe with **all** its settings. If its LUT is missing, the automatic run
+  stops and the log says why; LUT Studio never picks another LUT.
+* Every processed photo keeps a copy of the settings it was made with (in the history), so changing a recipe
+  later never changes what happened before.
+
+**Halation and bloom** (Glow tab, worked out in linear light before the LUT)
+
+* **Halation:** a red-orange glow around bright lights and high-contrast edges, like light scattering back
+  through film. Strength, Size, Threshold (lower = more of the picture glows) and Colour (red to orange).
+  It glows *around* bright areas, not inside them, so a bright sky does not turn red.
+* **Bloom:** a soft neutral haze around highlights. Strength and Size.
+* Sizes are a share of the photo's short edge, so a preview and the full-size file look the same.
+
+**Grain** (Film tab): Strength, Size, Softness and Colour (0 = monochrome). Strongest in the midtones and weaker
+in deep shadows and bright highlights, with irregular, slightly soft grains instead of per-pixel noise. Each
+photo gets its own pattern, always the same for that photo, so processing it again with the same settings gives
+identical pixels. Size is a share of the short edge. A scaled-down preview hides most grain, so use
+**100 % view** to judge it. The old grain value of 0.6 and earlier becomes the same new strength (same
+intensity at full size; the pattern itself is new).
+
+**Film borders** (Border tab, always added last, so the border gets no LUT, grain or vignette)
+
+* Top, bottom, left and right each have a slider and a number field (0–100 % in steps of 0.1 %).
+* **All sides / Pairs / Each side** links the sides. **% / px** switches the unit (% of the photo's short edge,
+  or pixels of the full-size photo); switching keeps the visible size.
+* Colour picker with white, warm cream and black; optional thin **inner line** (colour, thickness) and
+  **rounded corners** (radius; only the photo's very corners are rounded off).
+* **Final format** Free, 1:1, 4:5, 3:2 or 9:16. It only ever *adds* border (split evenly) to reach the format,
+  never makes your borders smaller. By default the format turns with the photo (3:2 on a portrait photo is 2:3);
+  choose "Always portrait" or "Always landscape" to fix it. The panel shows the extra size.
+* Presets: Thin white, Classic print, Instant photo (wide bottom), Black film edge. All freely adjustable.
+* The photo is never cropped, covered or shrunk. The final size in pixels shows under the preview, and the
+  JPEG's EXIF width and height are set to the new size.
+
+**Apply to set** (editor button)
+
+1. Choose the photos: everything from the same day, the whole manual album, or hand-picked. Already processed
+   photos are only included with **Reprocess** (they must be back in the manual album, because LUT Studio
+   only ever touches photos in its input albums).
+2. Tick what to copy: LUT and strength, exposure, white balance, halation/bloom, grain, vignette, border.
+   Exposure and white balance are unticked by default, so each photo keeps its own light. Unticked settings
+   come from the recipe selected in the editor.
+3. **Show preview**: a grid of every photo with its result. Untick photos to leave them out; **Adjust** changes
+   exposure and white balance of a single photo.
+4. **Process**: a progress bar, then a list of failures with the reason. One broken file never stops the
+   rest. **Retry failed** runs only the failed ones again. **Undo this set** reverts the whole batch.
+   Reprocessing replaces the old result only after the new one is uploaded (the old one goes to the Immich trash).
+
 **Good to know**
 
 * RAWs get a *neutral* conversion: the camera's white balance and no automatic brightening, so
   every picture keeps its own character. If everything comes out too dark, set
   `BASE_EXPOSURE_EV=0.5` in `.env` and run `./update.sh`.
-* Automatic runs use the whole favourite: look and sliders. **Reset** in the editors goes back to the favourite's values.
-* Each picture is processed only once. Use **Undo** to redo it.
+* Automatic runs use the whole favourite recipe. **Reset** in the editors goes back to the selected recipe.
+* Each picture is processed only once. Use **Undo** to redo it, or "Apply to set" with **Reprocess**.
+* Processing order: develop (RAW, white balance, exposure) → halation and bloom → LUT with strength →
+  vignette → grain → border. Previews, the Compare grid, manual, set and automatic runs all use the same function.
 * JPEGs and HEICs (e.g. from a phone) work too, but RAW gives the best results.
 * In the editor, tap or click anywhere on the picture to move the before/after line there; double-click
   puts it back in the middle.
-* Film finish presets (Clean, Subtle, Film, Disposable) set grain and vignette in one tap.
-* ↺ next to a slider, or double-clicking it, puts it back to 0. The value turns amber when it is not 0.
+* Film finish presets (Clean, Subtle, Film, Disposable) set grain and vignette in one tap; the Glow presets
+  (Off, Halation, Bloom, Both) set halation and bloom.
+* ↺ next to a slider, or double-clicking it, puts it back to the recipe's value. The value turns amber when it differs.
+* **Videos** use the favourite recipe's LUT, strength, exposure, white balance, grain and vignette.
+  Halation, bloom and borders are for photos only.
 * **Videos:** rendered on the CPU with ffmpeg (no GPU needed), at low priority so Immich stays responsive.
   Expect very roughly real time to 3× the clip length for 1080p, and longer for 4K. Resolution, frame
   rate and sound are kept; the result is an H.264 MP4 (`VIDEO_CODEC=hevc` for smaller files).
@@ -150,11 +215,13 @@ The photo and video editors start at it, and their Strength slider changes it ju
 If you keep the folder in git: `git pull && ./update.sh`.
 
 **Going back to an older version:** put the old files back and run `./update.sh` again.
-Older images also stay on the machine as `immich-lut-studio:<version>`.
+Older images also stay on the machine as `immich-lut-studio:<version>`. Before an update changes stored data,
+LUT Studio copies `data/state.db` to `data/state.db.before-schema-N`; older versions also run on the upgraded
+database (new data is only in new tables), so a backup copy is only needed if you want the old state exactly.
 
 ## 6. Backup
 
-Back up the `data/` folder. It contains `state.db` (history, favourite, settings, per-look input type and strength)
+Back up the `data/` folder. It contains `state.db` (history, recipes, sets, settings, per-look input type and strength)
 and `luts/` (your uploaded LUTs; `luts/originals/` keeps the files as you uploaded them). The `data/cache/` and `data/video/` folders can be deleted at any time
 (`data/video/` holds up to `VIDEO_CACHE_MAX` downloaded videos while you edit, plus renders in progress,
 so leave some free disk space for big 4K clips).
@@ -221,7 +288,6 @@ deleting albums, changing pictures) is not needed: leave it unticked.
 
 * Multi-user: let other Immich users on the server use LUT Studio with their own albums,
   favourites and history (each with their own API key).
-* Optional grain / vignette / exposure settings for automatic runs.
 
 ## Versioning
 

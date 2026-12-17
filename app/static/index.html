@@ -19,7 +19,7 @@
   <nav>
     <button data-tab="manual" class="active">Manual</button>
     <button data-tab="video">Video</button>
-    <button data-tab="favourite">Favourite</button>
+    <button data-tab="recipes">Recipes</button>
     <button data-tab="compare">Compare</button>
     <button data-tab="luts">LUTs</button>
     <button data-tab="history">History</button>
@@ -64,32 +64,81 @@
           <span class="label l" id="lblBefore">Before</span><span class="label r" id="lblAfter">After</span>
           <span class="spinner" id="spin">Rendering…</span>
         </div>
-        <p class="muted" id="editName"></p>
+        <div class="stage-info"><p class="muted" id="editName"></p>
+          <span class="muted small" id="finalSize"></span>
+          <button type="button" class="ghost small" id="zoomBtn" title="See the finished photo at full size (grain is misleading when scaled down)">100 % view</button></div>
         <p class="drag-hint">Drag the line across the picture to compare.</p>
+        <div class="zoom" id="zoomBox" hidden>
+          <div class="zoom-head"><span class="muted small" id="zoomNote">100 % · tap the small preview to move</span>
+            <button type="button" class="ghost small" id="zoomHold">Hold for before</button>
+            <button type="button" class="ghost small" id="zoomClose" aria-label="Close the 100 % view">✕</button></div>
+          <div class="zoom-frame"><img id="zoomImg" alt="100 % crop of the finished photo"><span class="spinner" id="zoomSpin">Rendering at full size…</span></div>
+        </div>
       </div>
       <div class="panel settings" id="settings" data-ptab="look">
         <div class="ptabs" role="tablist" aria-label="Settings">
           <button type="button" role="tab" data-ptab="look">Look</button>
           <button type="button" role="tab" data-ptab="light">Light</button>
-          <button type="button" role="tab" data-ptab="colour">Colour</button>
+          <button type="button" role="tab" data-ptab="glow">Glow</button>
           <button type="button" role="tab" data-ptab="film">Film</button>
+          <button type="button" role="tab" data-ptab="border">Border</button>
         </div>
         <div class="group" data-group="look">
-          <div class="group-head"><span class="field-label">Look</span>
-            <button class="fav-toggle" id="favBtn" title="Save this look and these sliders as the favourite (automatic album and editor defaults)"><span class="star-ico">★</span> <span id="favTxt">Save as favourite</span></button></div>
-          <select id="lutSelect" class="sr-only" aria-label="Look"></select>
-          <div class="looks" id="lookList" role="radiogroup" aria-label="Look"></div>
+          <div class="recipe-bar">
+            <label class="field-label" for="recipeSel">Recipe</label>
+            <select id="recipeSel" aria-label="Recipe"></select>
+            <span class="mod-mark" id="modMark" hidden title="The sliders differ from the saved recipe">● changed</span>
+          </div>
+          <div class="recipe-btns">
+            <button type="button" class="ghost small" id="recipeReset" title="Put every setting back to the saved recipe">Reset to recipe</button>
+            <button type="button" class="ghost small" id="recipeUpdate" title="Save the current settings into this recipe">Update recipe</button>
+            <button type="button" class="ghost small" id="recipeNew" title="Save the current settings as a new recipe">Save as new…</button>
+            <button type="button" class="fav-toggle" id="recipeFav" title="Make this recipe the favourite (automatic album, editor start)"><span class="star-ico">★</span> <span id="recipeFavTxt">Favourite</span></button>
+          </div>
+          <div class="group-head"><span class="field-label">LUT</span></div>
+          <div class="looks" id="lookList" role="radiogroup" aria-label="LUT"></div>
           <div class="slider strength" id="strengthWrap">
             <div class="s-head"><label for="s_strength">Strength</label>
-              <button type="button" class="s-reset" id="strengthReset" title="Back to this look's default strength" aria-label="Reset strength" hidden>↺</button>
+              <button type="button" class="s-reset" id="strengthReset" title="Back to the recipe's strength" aria-label="Reset strength" hidden>↺</button>
               <output class="val" id="v_strength" for="s_strength">100 %</output></div>
             <input type="range" id="s_strength" min="0" max="100" step="1" value="100">
           </div>
         </div>
         <div id="sliders"></div>
+        <div class="group" data-group="border" id="borderGroup">
+          <div class="group-head"><span class="field-label">Film border</span>
+            <button type="button" class="linkbtn" data-greset="border" hidden>Reset</button></div>
+          <div class="finishes" id="bPresets" role="group" aria-label="Border presets"></div>
+          <div class="b-opts">
+            <div class="seg" id="bLink" role="group" aria-label="Link sides">
+              <button type="button" data-link="all" title="All four sides together">All sides</button>
+              <button type="button" data-link="pairs" title="Top with bottom, left with right">Pairs</button>
+              <button type="button" data-link="none" title="Every side on its own">Each side</button></div>
+            <div class="seg" id="bUnit" role="group" aria-label="Unit">
+              <button type="button" data-unit="pct" title="% of the photo's short edge">%</button>
+              <button type="button" data-unit="px" title="Pixels of the full-size photo">px</button></div>
+          </div>
+          <div id="bSides"></div>
+          <div class="b-colour">
+            <label class="field-label" for="b_color">Colour</label>
+            <input type="color" id="b_color" value="#ffffff">
+            <span id="bSwatches"></span>
+          </div>
+          <div id="bExtras"></div>
+          <div class="b-format">
+            <label class="field-label" for="b_format">Final format</label>
+            <select id="b_format"><option value="free">Free</option><option value="1:1">1:1</option><option value="4:5">4:5</option>
+              <option value="3:2">3:2</option><option value="9:16">9:16</option></select>
+            <select id="b_orient" aria-label="Format orientation"><option value="auto">Turns with the photo</option>
+              <option value="portrait">Always portrait</option><option value="landscape">Always landscape</option></select>
+          </div>
+          <p class="muted small" id="bInfo"></p>
+          <p class="group-help">Added around the photo after everything else, so it gets no LUT, grain or vignette. The photo is never cropped or shrunk; the format only adds border.</p>
+        </div>
         <div class="editor-actions">
           <button id="processOne">Process this picture</button>
-          <button class="ghost" id="resetSliders" title="Set every slider back to the favourite's value (the look stays)">Reset all</button>
+          <button class="ghost" id="setOpen" title="Copy these settings to other photos">Apply to set…</button>
+          <button class="ghost" id="resetSliders" title="Every setting back to the recipe">Reset all</button>
         </div>
         <p class="hint">The finished JPEG goes into an album named after the day it was taken.
           The RAW stays in your library and leaves the manual album.</p>
@@ -158,36 +207,18 @@
     </div>
   </section>
 
-  <!-- FAVOURITE -->
-  <section id="favourite">
+  <!-- RECIPES -->
+  <section id="recipes">
     <div class="sec-head">
       <div>
-        <div class="eyebrow">Automatic album · editor defaults</div>
-        <h2>Favourite settings</h2>
-        <p class="muted small">Applied to every picture and video in <b id="autoNameF"></b>, and the starting point of the photo and video editors.</p>
+        <div class="eyebrow">Complete looks · ★ = automatic album and editor start</div>
+        <h2>Recipes</h2>
+        <p class="muted small">A recipe keeps LUT, strength, exposure, white balance, halation, bloom, grain, vignette and border.
+          Create one from the editor (Look tab, "Save as new…"). The ★ recipe is used for everything in <b id="autoNameF"></b>.</p>
       </div>
     </div>
-    <div class="fav-layout">
-      <div class="fav-left">
-        <div class="panel fav-preview">
-          <div class="fav-frame"><img id="favImg" alt="Preview of the favourite"><span class="spinner" id="favSpin"></span></div>
-          <p class="muted small" id="favPrevNote"></p>
-        </div>
-        <div class="panel settings"><div class="group fav-lookgroup">
-          <div class="group-head"><span class="field-label">Look</span><span class="muted small">The ★ on the LUTs page changes this too.</span></div>
-          <div class="looks" id="favLooks" role="radiogroup" aria-label="Favourite look"></div>
-          <p class="muted small" id="favStrength"></p>
-        </div></div>
-      </div>
-      <div class="panel settings fav-right">
-        <div id="favSliders"></div>
-        <div class="fav-actions">
-          <span class="muted small" id="favStatus"></span>
-          <button class="ghost" id="favRevert">Undo changes</button>
-          <button id="favSave">Save favourite</button>
-        </div>
-      </div>
-    </div>
+    <p class="muted small" id="recPrevNote"></p>
+    <div class="rec-grid" id="recGrid"></div>
   </section>
 
   <!-- COMPARE -->
@@ -195,9 +226,12 @@
     <div class="sec-head">
       <div>
         <h2>Compare looks</h2>
-        <p class="muted small">Uses the selected pictures from the manual album (or the first 4). Star a row to make it the favourite.</p>
+        <p class="muted small">Uses the selected pictures from the manual album (or the first 4). LUT rows use the editor's other settings;
+          recipe rows use the whole recipe. Star a recipe to make it the favourite.</p>
       </div>
-      <div class="actions"><button id="runCompare">Render grid</button></div>
+      <div class="actions"><div class="seg" id="cmpMode" role="group" aria-label="Compare">
+        <button type="button" data-cmp="luts" class="on">LUTs</button><button type="button" data-cmp="recipes">Recipes</button></div>
+        <button id="runCompare">Render grid</button></div>
     </div>
     <div class="cmp" id="cmpOut"></div>
   </section>
@@ -207,7 +241,7 @@
     <div class="sec-head">
       <div>
         <h2>Looks (LUTs)</h2>
-        <p class="muted small">The starred look is the favourite, used for the automatic album. Grain and the other favourite settings are on the Favourite page.</p>
+        <p class="muted small">LUTs are the colour part of a look. Recipes (with the ★ favourite for the automatic album) are on the Recipes page.</p>
       </div>
     </div>
     <div class="panel lut-upload">
@@ -232,7 +266,7 @@
       <p class="small" id="lutMsg"></p>
     </div>
     <div class="table-wrap">
-      <table><thead><tr><th></th><th>Name</th><th>Source</th><th>Strength</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+      <table><thead><tr><th>Name</th><th>Source</th><th>Strength</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
     </div>
     <div class="modal" id="lutDlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
       <div class="panel dlg">
@@ -275,6 +309,7 @@
         <p class="muted small">Undo moves the result to the Immich trash and puts the original back into the manual album.</p>
       </div>
     </div>
+    <div class="sets" id="setList"></div>
     <div class="table-wrap" id="histWrap">
       <table><thead><tr><th>Output</th><th>Album</th><th>Look</th><th>Mode</th><th>When</th><th></th></tr></thead>
         <tbody id="histTable"></tbody></table>
@@ -297,6 +332,48 @@
     <div class="log"><h3>Log</h3><ul id="logList"></ul></div>
   </section>
 </main>
+<div class="modal" id="setDlg" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="panel dlg set-dlg">
+    <div class="dlg-head"><h3 id="setTitle">Apply to set</h3><button class="ghost small" id="setClose" aria-label="Close">✕</button></div>
+    <div id="setStep1">
+      <p class="muted small" id="setFrom"></p>
+      <div class="set-cols">
+        <fieldset><legend class="field-label">Photos</legend>
+          <label class="radio"><input type="radio" name="setScope" value="day" checked> <span id="setDayTxt">Same day</span></label>
+          <label class="radio"><input type="radio" name="setScope" value="album"> <span id="setAlbumTxt">The whole manual album</span></label>
+          <label class="radio"><input type="radio" name="setScope" value="pick"> Hand-picked</label>
+          <label class="radio"><input type="checkbox" id="setReprocess"> Reprocess photos that are already done
+            <span class="muted small">(the old result goes to the Immich trash after the new one is uploaded)</span></label>
+        </fieldset>
+        <fieldset><legend class="field-label">Copy</legend>
+          <label class="radio"><input type="checkbox" data-copy="look" checked> LUT and strength</label>
+          <label class="radio"><input type="checkbox" data-copy="exposure"> Exposure</label>
+          <label class="radio"><input type="checkbox" data-copy="wb"> White balance</label>
+          <label class="radio"><input type="checkbox" data-copy="glow" checked> Halation / bloom</label>
+          <label class="radio"><input type="checkbox" data-copy="grain" checked> Grain</label>
+          <label class="radio"><input type="checkbox" data-copy="vignette" checked> Vignette</label>
+          <label class="radio"><input type="checkbox" data-copy="border" checked> Border</label>
+          <p class="muted small" id="setBaseNote"></p>
+        </fieldset>
+      </div>
+      <div class="set-pick grid" id="setPick" hidden></div>
+    </div>
+    <div id="setStep2" hidden>
+      <p class="muted small">Untick photos to leave them out. "Adjust" changes exposure and white balance of one photo.</p>
+      <div class="set-grid" id="setGrid"></div>
+    </div>
+    <div id="setStep3" hidden>
+      <div class="job"><span id="setProgTxt"></span><span class="jr"><span class="pill run" id="setState"></span></span>
+        <div class="prog"><i id="setBar" style="width:0%"></i></div></div>
+      <ul class="set-fails" id="setFails"></ul>
+    </div>
+    <div class="dlg-actions"><span class="muted small" id="setMsg"></span>
+      <button class="ghost" id="setBack" hidden>‹ Back</button>
+      <button class="ghost" id="setRetry" hidden>Retry failed</button>
+      <button class="danger" id="setUndo" hidden>Undo this set</button>
+      <button id="setNext">Show preview</button></div>
+  </div>
+</div>
 <div id="toasts" aria-live="polite"></div>
 
 <script>
@@ -326,7 +403,8 @@ async function busy(btn, fn) {
   finally { if (btn) { btn.classList.remove('busy'); btn.disabled = false; } }
 }
 
-// key, label, min, max, step, group, end labels (for sliders centred on 0)
+// ---------- settings (same structure as app/look.py) ----------
+// Video editor sliders (flat, as before): key, label, min, max, step, group, end labels
 const SLIDERS = [
   ['exposure', 'Exposure', -2, 2, 0.1, 'light', ['Darker', 'Brighter']],
   ['temp', 'Temperature', -100, 100, 1, 'colour', ['Cooler', 'Warmer']],
@@ -342,18 +420,75 @@ const GROUPS = [
 // One tap sets grain + vignette together.
 const FINISHES = [['Clean', 0, 0], ['Subtle', 15, 15], ['Film', 30, 25], ['Disposable', 45, 40]];
 const ZERO = () => Object.fromEntries(SLIDERS.map(s => [s[0], 0]));
-// favParams = the saved favourite sliders; they are the defaults ("reset" values) of both editors.
-let state = {luts: [], favorite: null, favParams: ZERO(), assets: [], selected: new Set(), current: null, params: ZERO()};
+
+const DEF = {lut: null, strength: null, exposure: 0, temp: 0, tint: 0,
+  halation: {strength: 0, size: 30, threshold: 70, hue: 30}, bloom: {strength: 0, size: 40},
+  grain: {strength: 0, size: 30, softness: 40, colour: 0}, vignette: 0,
+  border: {top: 0, bottom: 0, left: 0, right: 0, unit: 'pct', link: 'all', color: '#ffffff', line: 0,
+           line_color: '#1a1a1a', radius: 0, format: 'free', orient: 'auto'}};
+const clone = o => JSON.parse(JSON.stringify(o));
+// Complete settings in a fixed key order (old flat params: grain number = grain strength).
+function norm(s) {
+  s = s || {}; const d = clone(DEF);
+  for (const k of Object.keys(d)) {
+    if (d[k] && typeof d[k] === 'object') {
+      if (k === 'grain' && typeof s.grain === 'number') d.grain.strength = s.grain;
+      else for (const j of Object.keys(d[k])) if (s[k] && s[k][j] !== undefined && s[k][j] !== null) d[k][j] = s[k][j];
+    } else if (s[k] !== undefined) d[k] = s[k];
+  }
+  return d;
+}
+const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+const getP = (o, path) => path.split('.').reduce((a, k) => a == null ? a : a[k], o);
+function setP(o, path, v) { const ks = path.split('.'); let t = o; ks.slice(0, -1).forEach(k => t = t[k]); t[ks.at(-1)] = v; }
+const legacy = s => ({exposure: s.exposure, temp: s.temp, tint: s.tint, grain: s.grain.strength, vignette: s.vignette});
+
+// Photo editor sliders: path, label, min, max, step, group, end labels, sub-heading
+const PS = [
+  ['exposure', 'Exposure', -2, 2, 0.1, 'light', ['Darker', 'Brighter']],
+  ['temp', 'Temperature', -100, 100, 1, 'light', ['Cooler', 'Warmer']],
+  ['tint', 'Tint', -100, 100, 1, 'light', ['Green', 'Magenta']],
+  ['halation.strength', 'Halation', 0, 100, 1, 'glow', null, 'Halation · red-orange glow around bright lights'],
+  ['halation.size', 'Size', 0, 100, 1, 'glow', ['Tight', 'Wide']],
+  ['halation.threshold', 'Threshold', 0, 100, 1, 'glow', ['More glows', 'Only the brightest']],
+  ['halation.hue', 'Colour', 0, 100, 1, 'glow', ['Red', 'Orange']],
+  ['bloom.strength', 'Bloom', 0, 100, 1, 'glow', null, 'Bloom · soft haze around highlights'],
+  ['bloom.size', 'Size', 0, 100, 1, 'glow', ['Tight', 'Wide']],
+  ['grain.strength', 'Grain', 0, 100, 1, 'film', null, 'Grain'],
+  ['grain.size', 'Size', 0, 100, 1, 'film', ['Fine', 'Coarse']],
+  ['grain.softness', 'Softness', 0, 100, 1, 'film', ['Crisp', 'Soft']],
+  ['grain.colour', 'Colour', 0, 100, 1, 'film', ['Mono', 'Colour']],
+  ['vignette', 'Vignette', 0, 100, 1, 'film', null, 'Vignette'],
+];
+const PGROUPS = [
+  ['light', 'Light and colour', 'Exposure and white balance, before everything else. No automatic exposure: each photo keeps its own light.'],
+  ['glow', 'Glow', 'In linear light, before the LUT. Sizes follow the photo, so the preview and the full-size file look the same.'],
+  ['film', 'Film finish', 'After the LUT: vignette, then grain (strongest in the midtones, a fixed pattern per photo). Use the 100 % view to judge grain.'],
+];
+// Quick starts (all freely adjustable afterwards)
+const PFINISHES = [['Clean', {grain: 0, vignette: 0}], ['Subtle', {grain: 15, vignette: 15}], ['Film', {grain: 30, vignette: 25}],
+  ['Disposable', {grain: 45, vignette: 40}]];
+const GLOWS = [['Off', 0, 0], ['Halation', 35, 0], ['Bloom', 0, 30], ['Both', 35, 25]];
+const BPRESETS = [
+  ['None', {top: 0, bottom: 0, left: 0, right: 0, line: 0, radius: 0, link: 'all'}],
+  ['Thin white', {top: 2, bottom: 2, left: 2, right: 2, color: '#ffffff', line: 0, radius: 0, link: 'all'}],
+  ['Classic print', {top: 6, bottom: 6, left: 6, right: 6, color: '#f3ead8', line: 0.25, line_color: '#2b2520', radius: 0, link: 'all'}],
+  ['Instant photo', {top: 6, bottom: 24, left: 6, right: 6, color: '#f6f3ec', line: 0, radius: 0, link: 'none'}],
+  ['Black film edge', {top: 3, bottom: 3, left: 3, right: 3, color: '#0d0b0a', line: 0, radius: 1.2, link: 'all'}],
+];
+const SWATCHES = [['White', '#ffffff'], ['Warm cream', '#f3ead8'], ['Black', '#0d0b0a']];
+
+let state = {luts: [], recipes: [], favorite: null, favRecipe: null, favParams: ZERO(), assets: [], selected: new Set(),
+             current: null, s: norm({}), recipeId: null, photo: null};
+// Video editor defaults = the favourite recipe's video-capable settings.
 const dv = k => +(state.favParams[k] || 0);
 const sameParams = (a, b) => SLIDERS.every(([k]) => +(a[k] || 0) === +(b[k] || 0));
-function favSummary(lut, p) {
-  const extra = SLIDERS.filter(([k]) => +(p[k] || 0)).map(([k, label]) => `${label} ${fmt(k, p[k])}`);
-  return lutName(lut) + (extra.length ? ' + ' + extra.join(', ') : '');
-}
+const recipeOf = id => state.recipes.find(r => r.id === id) || null;
+const base = () => norm(recipeOf(state.recipeId)?.settings || DEF);
 
 // Colour the slider track: from 0 to the handle (sliders centred on 0 fill from the middle).
 function paintRange(el) {
-  const min = +el.min, max = +el.max, pos = (el.value - min) / (max - min) * 100, zero = (0 - min) / (max - min) * 100;
+  const min = +el.min, max = +el.max, pos = (el.value - min) / (max - min) * 100, zero = (Math.max(min, 0) - min) / (max - min) * 100;
   el.style.setProperty('--lo', Math.min(pos, zero) + '%');
   el.style.setProperty('--hi', Math.max(pos, zero) + '%');
 }
@@ -362,8 +497,9 @@ function paintRange(el) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
-  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, favourite: openFavPage})[b.dataset.tab]?.();
+  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, recipes: openRecipesPage})[b.dataset.tab]?.();
 });
+const goTab = t => document.querySelector(`nav button[data-tab="${t}"]`).click();
 
 // ---------- status ----------
 async function loadStatus() {
@@ -375,96 +511,106 @@ async function loadStatus() {
   $('#autoNameV').textContent = s.auto_album;
   $('#autoVideoToggle').checked = s.auto_video;
   $('#autoToggle').checked = s.auto_enabled;
-  state.favorite = s.favorite_lut;
-  if (!state.favLoaded) { state.favParams = s.favorite_params || ZERO(); state.favLoaded = true; }
   $('#autoNameF').textContent = s.auto_album;
   const html = `<span class="dot ${s.immich_ok ? 'ok' : 'down'}"></span><span class="txt">`
     + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy || s.video_busy ? ' · working…' : '') + '</span>';
   $('#statusline').innerHTML = html;
   $('#statusline').title = s.immich_ok ? 'Immich connected' : 'Immich unreachable';
   $('#immichState').innerHTML = html;
-  $('#favLine').textContent = `Favourite (used automatically): ${favSummary(s.favorite_lut, state.favParams)} · checks every ${Math.round(s.poll_seconds/60)} min`;
+  const f = state.favRecipe;
+  $('#favLine').textContent = `Favourite recipe (used automatically): ${f ? f.name + ' · ' + f.summary : 'none'} · checks every ${Math.round(s.poll_seconds/60)} min`;
   return s;
+}
+
+// ---------- recipes ----------
+async function loadRecipes() {
+  state.recipes = await api('/api/recipes');
+  state.favRecipe = state.recipes.find(r => r.favorite) || null;
+  const fs = norm(state.favRecipe?.settings);
+  state.favorite = fs.lut; state.favParams = legacy(fs);
+  if (state.recipeId && !recipeOf(state.recipeId)) state.recipeId = state.favRecipe?.id || null;
+  fillRecipeSel();
+}
+function fillRecipeSel() {
+  $('#recipeSel').innerHTML = '<option value="">(no recipe)</option>' + state.recipes.map(r =>
+    `<option value="${esc(r.id)}">${r.favorite ? '★ ' : ''}${esc(r.name)}${r.lut_missing ? ' (LUT missing)' : ''}</option>`).join('');
+  $('#recipeSel').value = state.recipeId || '';
+}
+function useRecipe(id) {
+  state.recipeId = id || null;
+  state.s = base();
+  if (state.s.lut && state.s.strength === null) state.s.strength = lutStrength(state.s.lut);
+  $('#recipeSel').value = state.recipeId || '';
+  refreshEditor(); schedulePreview(0);
+}
+$('#recipeSel').onchange = e => {
+  if (!same(state.s, base()) && !confirm('Your changes to the sliders will be replaced by the recipe. Continue?')) {
+    e.target.value = state.recipeId || ''; return; }
+  useRecipe(e.target.value);
+};
+$('#recipeReset').onclick = () => useRecipe(state.recipeId);
+$('#recipeUpdate').onclick = e => busy(e.currentTarget, async () => {
+  const r = recipeOf(state.recipeId); if (!r) return;
+  await api('/api/recipes/' + r.id, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({settings: state.s})});
+  await loadRecipes(); refreshEditor(); toast(`Recipe "${r.name}" updated.`);
+});
+$('#recipeNew').onclick = e => {
+  const r = recipeOf(state.recipeId);
+  const name = prompt('Name of the new recipe', r ? r.name + ' copy' : 'My recipe');
+  if (!name) return;
+  busy(e.currentTarget, async () => {
+    const n = await post('/api/recipes', {name, settings: state.s});
+    state.recipeId = n.id; await loadRecipes(); refreshEditor(); toast(`Recipe "${n.name}" saved.`);
+  });
+};
+$('#recipeFav').onclick = e => { if (state.recipeId) busy(e.currentTarget, () => setFavRecipe(state.recipeId)); };
+async function setFavRecipe(id) {
+  const r = recipeOf(id);
+  if (r && !same(r.settings, state.s) && id === state.recipeId)
+    toast('Note: the favourite is the saved recipe, not your unsaved changes. Use "Update recipe" to save them.');
+  await post(`/api/recipes/${id}/favorite`);
+  await loadRecipes(); refreshEditor(); syncVideoDefaults(); loadStatus();
+  toast(`"${recipeOf(id).name}" is now the favourite (automatic album).`);
 }
 
 // ---------- LUTs ----------
 async function loadLuts() {
   state.luts = await api('/api/luts');
-  state.favorite = (state.luts.find(l => l.favorite) || {}).id || null;
-  const sel = $('#lutSelect'), keep = sel.value;
-  sel.innerHTML = '<option value="">(no LUT)</option>' + state.luts.map(l =>
-    `<option value="${esc(l.id)}">${esc(l.name)}${l.favorite ? ' ★' : ''}${l.source === 'user' ? ' (yours)' : ''}</option>`).join('');
-  sel.value = keep && state.luts.some(l => l.id === keep) ? keep : (state.favorite || '');
   renderLooks();
-  updateFavBtn();
-  if (typeof markTabs === 'function') markTabs();
-  $('#lutTable').innerHTML = state.luts.map(l => `<tr class="${l.favorite ? 'fav' : ''}">
-    <td class="star-cell"><button class="star ${l.favorite ? 'on' : ''}" data-fav="${esc(l.id)}" title="Use for automatic processing">★</button></td>
+  $('#lutTable').innerHTML = state.luts.map(l => `<tr>
     <td class="name">${esc(l.name)}${badge(l)}</td><td><span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span></td>
     <td class="str">${Math.round(l.strength ?? 100)} %</td>
     <td class="act"><button class="ghost small" data-set="${esc(l.id)}">${l.convertible ? 'Change input type' : 'Strength'}</button>
       ${l.source === 'user' ? `<button class="danger small" data-del="${esc(l.id)}">Delete</button>` : ''}</td></tr>`).join('');
   document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => openLutDlg(b.dataset.set));
-  document.querySelectorAll('[data-fav]').forEach(b => b.onclick = () => setFav(b.dataset.fav));
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('Delete this LUT?')) return;
-    await busy(b, () => api('/api/luts/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'}));
-    loadLuts();
-  });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteLut(b, b.dataset.del));
 }
-async function setFav(id) {
-  const old = {lut: state.favorite, params: {...state.favParams}};
-  try { await post('/api/luts/favorite', {id}); toast(`${lutName(id)} is now the favourite look.`); }
-  catch (e) { toast(e.message, true); }
-  await loadLuts(); syncDefaults(old); loadStatus();
-}
-// Save the whole favourite (look + sliders).
-async function saveFavourite(lut, params) {
-  const old = {lut: state.favorite, params: {...state.favParams}};
-  const r = await post('/api/favorite', {lut, params});
-  state.favParams = r.params;
-  await loadLuts(); syncDefaults(old); loadStatus();
-  toast('Favourite saved: ' + favSummary(r.lut, r.params));
-}
-// The favourite is the default of both editors: an editor still on the old favourite moves to the new one.
-function syncDefaults(old, force = false) {
-  if (force || ($('#lutSelect').value === (old.lut || '') && sameParams(state.params, old.params))) {
-    $('#lutSelect').value = state.favorite || '';
-    setStrength(lutStrength(state.favorite));
-    SLIDERS.forEach(([k]) => setParam(k, dv(k)));
-    renderLooks(); if (state.current) schedulePreview(0);
-  }
-  updateFavBtn(); refreshGroups(); markTabs();
-  const vWas = $('#vLut').options.length ? $('#vLut').value : (old.lut || '');
-  fillVideoLuts();
-  if (force || (vWas === (old.lut || '') && sameParams(vs.params, old.params))) {
-    $('#vLut').value = state.favorite || '';
-    vSetStrength(lutStrength(state.favorite));
-    SLIDERS.forEach(([k]) => vSet(k, dv(k)));
-    if (vs.cur) vChanged(0);
-  } else $('#vLut').value = vWas;
-  markVTabs();
-  // Refresh the Favourite page unless it holds unsaved edits.
-  if (fav.lut !== null && (!fav.dirty() || (fav.lut === old.lut && sameParams(fav.params, old.params)))) openFavPage();
+// A LUT that recipes use: the server refuses and names them; deleting anyway needs a second yes.
+async function deleteLut(btn, id) {
+  if (!confirm(`Delete the LUT "${lutName(id)}"?`)) return;
+  const url = '/api/luts/' + encodeURIComponent(id);
+  const r = await fetch(url, {method: 'DELETE'});
+  if (r.status === 409) {
+    const why = (await r.json()).detail;
+    if (!confirm(`${why}.\n\nDelete it anyway? Those recipes stop working until you give them another LUT. If it is the favourite's LUT, automatic runs stop and say why in the log.`)) return;
+    await busy(btn, () => api(url + '?force=1', {method: 'DELETE'}));
+  } else if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} toast(m, true); return; }
+  toast(`Deleted ${lutName(id)}.`);
+  await loadLuts(); await loadRecipes(); refreshEditor();
 }
 function renderLooks() {
-  const cur = $('#lutSelect').value;
-  const items = [{id: '', name: 'No look', source: 'none'}, ...state.luts];
-  $('#lookList').innerHTML = items.map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
-      class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''}" data-look="${esc(l.id)}">
-      <span class="nm">${esc(l.name)}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Favourite (automatic album)">★</span>' : ''}
+  const cur = state.s.lut || '';
+  const items = [{id: '', name: 'No LUT', source: 'none'}, ...state.luts];
+  const missing = cur && !state.luts.some(l => l.id === cur) ? [{id: cur, name: lutName(cur) + ' (missing)', source: 'missing'}] : [];
+  $('#lookList').innerHTML = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
+      class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''} ${l.source === 'missing' ? 'missing' : ''}" data-look="${esc(l.id)}">
+      <span class="nm">${esc(l.name)}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Used by the favourite recipe">★</span>' : ''}
       ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
   document.querySelectorAll('#lookList .look').forEach(b => b.onclick = () => {
-    $('#lutSelect').value = b.dataset.look; setStrength(lutStrength(b.dataset.look)); renderLooks(); updateFavBtn(); markTabs(); schedulePreview();
+    state.s.lut = b.dataset.look || null; state.s.strength = state.s.lut ? lutStrength(state.s.lut) : null;
+    afterChange();
   });
 }
-function updateFavBtn() {
-  const v = $('#lutSelect').value, on = !!v && v === state.favorite && sameParams(state.params, state.favParams);
-  $('#favBtn').classList.toggle('on', on); $('#favBtn').disabled = !v || on;
-  $('#favTxt').textContent = on ? 'Favourite' : 'Save as favourite';
-}
-$('#favBtn').onclick = e => { const v = $('#lutSelect').value;
-  if (v) busy(e.currentTarget, () => saveFavourite(v, {...state.params})).then(updateFavBtn); };
 const INPUTS = {normal: 'Normal photo', cineon: 'Cineon', logc3: 'LogC3'};
 const badge = l => l.input && l.input !== 'normal' ? ` <span class="pill conv" title="Log LUT converted at ${fmtEv(l.ev)}">Converted: ${INPUTS[l.input]}</span>` : '';
 const fmtEv = v => (+v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2)) + ' EV';
@@ -594,10 +740,8 @@ $('#dlgSave').onclick = e => busy(e.currentTarget, async () => {
     const r = await post('/api/luts/settings', body);
     closeLutDlg(); await loadLuts();
     toast(`${lutInfo(id).name}: ${r.input === 'normal' ? 'normal LUT' : 'converted from ' + INPUTS[r.input] + ' at ' + fmtEv(r.ev)}, strength ${Math.round(r.strength)} %`);
-    if ($('#lutSelect').value === id) setStrength(lutStrength(id));
     if ($('#vLut').value === id) vSetStrength(lutStrength(id));
-    if (state.current) schedulePreview(0);
-    if (fav.lut !== null) favStrengthNote();
+    refreshEditor();
   } finally { $('#dlgMsg').textContent = ''; }
 });
 
@@ -632,84 +776,190 @@ $('#selectAll').onclick = () => { state.assets.filter(a => !a.processed).forEach
 
 // ---------- editor ----------
 const level = v => v <= 0 ? 'Off' : v <= 20 ? 'Light' : v <= 45 ? 'Medium' : 'Strong';
+// Video sliders keep the old formatting.
 function fmt(k, v) {
   v = +v;
   if (k === 'exposure') return v === 0 ? '0 EV' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' EV';
   if (k === 'grain' || k === 'vignette') return v === 0 ? 'Off' : `${v} · ${level(v)}`;
   return v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v);
 }
-$('#sliders').innerHTML = GROUPS.map(([g, title, help]) => `
+function pfmt(path, v) {
+  v = +v;
+  if (path === 'exposure' || path === 'temp' || path === 'tint') return fmt(path, v);
+  if (/\.strength$|^vignette$/.test(path)) return v === 0 ? 'Off' : `${v} · ${level(v)}`;
+  return String(v);
+}
+const pid = path => 'p_' + path.replace('.', '_');
+// Sliders under a switched-off effect are dimmed (their values are kept).
+const effectOf = path => path.includes('.') && !path.endsWith('.strength') ? path.split('.')[0] + '.strength' : null;
+$('#sliders').innerHTML = PGROUPS.map(([g, title, help]) => `
   <div class="group" data-group="${g}">
     <div class="group-head"><span class="field-label" title="${esc(help)}">${title}</span>
       <button type="button" class="linkbtn" data-greset="${g}" hidden>Reset</button></div>
-    ${g === 'film' ? `<div class="finishes" role="group" aria-label="Quick film finish">${FINISHES.map(([n, gr, vi]) =>
-      `<button type="button" class="chip" data-finish="${gr},${vi}" title="Grain ${gr}, vignette ${vi}">${n}</button>`).join('')}</div>` : ''}
-    ${SLIDERS.filter(x => x[5] === g).map(([k, label, min, max, step, , ends]) => `
-      <div class="slider ${ends ? 'centred' : ''}" data-k="${k}">
-        <div class="s-head"><label for="s_${k}">${label}</label>
-          <button type="button" class="s-reset" data-reset="${k}" title="Back to the favourite's value" aria-label="Reset ${label}" hidden>↺</button>
-          <output class="val" id="v_${k}" for="s_${k}">${fmt(k, 0)}</output></div>
-        <input type="range" class="r-${k}" id="s_${k}" min="${min}" max="${max}" step="${step}" value="0">
+    ${g === 'film' ? `<div class="finishes" role="group" aria-label="Quick film finish">${PFINISHES.map(([n, v]) =>
+      `<button type="button" class="chip" data-finish="${v.grain},${v.vignette}" title="Grain ${v.grain}, vignette ${v.vignette}">${n}</button>`).join('')}</div>` : ''}
+    ${g === 'glow' ? `<div class="finishes" role="group" aria-label="Quick glow">${GLOWS.map(([n, h, b]) =>
+      `<button type="button" class="chip" data-glow="${h},${b}" title="Halation ${h}, bloom ${b}">${n}</button>`).join('')}</div>` : ''}
+    ${PS.filter(x => x[5] === g).map(([path, label, min, max, step, , ends, sub]) => `
+      ${sub ? `<div class="subhead">${esc(sub)}</div>` : ''}
+      <div class="slider ${ends && min < 0 ? 'centred' : ''} ${effectOf(path) ? 'sub' : ''}" data-path="${path}">
+        <div class="s-head"><label for="${pid(path)}">${label}</label>
+          <button type="button" class="s-reset" data-reset="${path}" title="Back to the recipe's value" aria-label="Reset ${label}" hidden>↺</button>
+          <output class="val" id="v${pid(path)}" for="${pid(path)}"></output></div>
+        <input type="range" class="r-${path.replace('.', '-')}" id="${pid(path)}" min="${min}" max="${max}" step="${step}" value="0">
         ${ends ? `<div class="ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}
       </div>`).join('')}
     <p class="group-help">${help}</p>
   </div>`).join('');
-function showSlider(k) {
-  const el = $('#s_' + k); paintRange(el);
-  const changed = +el.value !== dv(k);
-  $('#v_' + k).textContent = fmt(k, el.value);
-  $('#v_' + k).classList.toggle('changed', changed);
-  document.querySelector(`[data-reset="${k}"]`).hidden = !changed;
+function showP(path) {
+  const el = $('#' + pid(path)), v = getP(state.s, path), b = getP(base(), path);
+  el.value = v; paintRange(el);
+  $('#v' + pid(path)).textContent = pfmt(path, v);
+  $('#v' + pid(path)).classList.toggle('changed', v !== b);
+  document.querySelector(`[data-reset="${path}"]`).hidden = v === b;
+  const eff = effectOf(path);
+  el.closest('.slider').classList.toggle('dim', !!eff && !getP(state.s, eff));
 }
-function refreshGroups() {
-  GROUPS.forEach(([g]) => { document.querySelector(`[data-greset="${g}"]`).hidden = !SLIDERS.some(x => x[5] === g && state.params[x[0]] !== dv(x[0])); });
-  const n = SLIDERS.filter(x => state.params[x[0]] !== dv(x[0])).length;
-  $('#resetSliders').textContent = n ? `Reset all (${n})` : 'Reset all';
-  $('#resetSliders').disabled = !n;
-  document.querySelectorAll('[data-finish]').forEach(b => {
-    const [gr, vi] = b.dataset.finish.split(',').map(Number);
-    b.classList.toggle('on', state.params.grain === gr && state.params.vignette === vi);
-  });
+const groupPaths = g => g === 'look' ? ['lut', 'strength'] : g === 'border' ? ['border'] : PS.filter(x => x[5] === g).map(x => x[0]);
+const groupChanged = g => groupPaths(g).some(p => JSON.stringify(getP(norm(state.s), p)) !== JSON.stringify(getP(base(), p)));
+function refreshEditor() {
+  state.s = norm(state.s);
+  PS.forEach(([p]) => showP(p));
+  renderLooks(); showStrength(); showBorder();
+  ['light', 'glow', 'film', 'border'].forEach(g => { const b = document.querySelector(`[data-greset="${g}"]`); if (b) b.hidden = !groupChanged(g); });
+  const n = ['look', 'light', 'glow', 'film', 'border'].filter(groupChanged).length;
+  $('#resetSliders').textContent = n ? `Reset all (${n})` : 'Reset all'; $('#resetSliders').disabled = !n;
+  document.querySelectorAll('[data-finish]').forEach(b => { const [gr, vi] = b.dataset.finish.split(',').map(Number);
+    b.classList.toggle('on', state.s.grain.strength === gr && state.s.vignette === vi); });
+  document.querySelectorAll('[data-glow]').forEach(b => { const [h, bl] = b.dataset.glow.split(',').map(Number);
+    b.classList.toggle('on', state.s.halation.strength === h && state.s.bloom.strength === bl); });
+  // recipe bar
+  const r = recipeOf(state.recipeId), mod = !!r && !same(state.s, r.settings);
+  $('#modMark').hidden = !mod;
+  $('#recipeReset').disabled = !mod; $('#recipeUpdate').disabled = !mod;
+  $('#recipeFav').disabled = !r || r.favorite; $('#recipeFav').classList.toggle('on', !!r?.favorite);
+  $('#recipeFavTxt').textContent = r?.favorite ? 'Favourite' : 'Make favourite';
+  markTabs();
 }
-function setParam(k, v) { state.params[k] = v; $('#s_' + k).value = v; showSlider(k); }
-function afterChange() { refreshGroups(); markTabs(); updateFavBtn(); schedulePreview(); }
-SLIDERS.forEach(([k]) => {
-  showSlider(k);
-  $('#s_' + k).oninput = e => { state.params[k] = parseFloat(e.target.value); showSlider(k); afterChange(); };
-  // double-click a slider to put it back to 0
-  $('#s_' + k).ondblclick = () => { setParam(k, dv(k)); afterChange(); };
+function afterChange(delay) { refreshEditor(); schedulePreview(delay); }
+PS.forEach(([path]) => {
+  const el = $('#' + pid(path));
+  el.oninput = () => { setP(state.s, path, parseFloat(el.value)); afterChange(); };
+  el.ondblclick = () => { setP(state.s, path, getP(base(), path)); afterChange(); };
 });
-document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { setParam(b.dataset.reset, dv(b.dataset.reset)); afterChange(); });
+document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { setP(state.s, b.dataset.reset, getP(base(), b.dataset.reset)); afterChange(); });
 document.querySelectorAll('[data-greset]').forEach(b => b.onclick = () => {
-  SLIDERS.filter(x => x[5] === b.dataset.greset).forEach(([k]) => setParam(k, dv(k))); afterChange();
+  groupPaths(b.dataset.greset).forEach(p => setP(state.s, p, clone(getP(base(), p)))); afterChange(0);
 });
 document.querySelectorAll('[data-finish]').forEach(b => b.onclick = () => {
-  const [gr, vi] = b.dataset.finish.split(',').map(Number); setParam('grain', gr); setParam('vignette', vi); afterChange();
+  const [gr, vi] = b.dataset.finish.split(',').map(Number); state.s.grain.strength = gr; state.s.vignette = vi; afterChange();
 });
-$('#resetSliders').onclick = () => { SLIDERS.forEach(([k]) => setParam(k, dv(k))); setStrength(lutStrength($('#lutSelect').value)); afterChange(); };
-// LUT strength: starts at the look's saved default (LUTs page); blends the look with the picture without it.
-state.strength = 100;
-function setStrength(v) { state.strength = +v; $('#s_strength').value = v; showStrength(); }
+document.querySelectorAll('[data-glow]').forEach(b => b.onclick = () => {
+  const [h, bl] = b.dataset.glow.split(',').map(Number); state.s.halation.strength = h; state.s.bloom.strength = bl; afterChange();
+});
+$('#resetSliders').onclick = () => { state.s = base(); afterChange(0); };
+// LUT strength
 function showStrength() {
-  const v = $('#lutSelect').value, def = lutStrength(v);
-  $('#strengthWrap').hidden = !v; paintRange($('#s_strength'));
-  $('#v_strength').textContent = Math.round(state.strength) + ' %';
-  $('#v_strength').classList.toggle('changed', state.strength !== def);
-  $('#strengthReset').hidden = state.strength === def;
+  const v = state.s.lut, def = base().lut === v ? base().strength : lutStrength(v), cur = state.s.strength ?? lutStrength(v);
+  $('#strengthWrap').hidden = !v; $('#s_strength').value = cur; paintRange($('#s_strength'));
+  $('#v_strength').textContent = Math.round(cur) + ' %';
+  $('#v_strength').classList.toggle('changed', cur !== def);
+  $('#strengthReset').hidden = cur === def;
 }
-$('#s_strength').oninput = e => { state.strength = +e.target.value; showStrength(); markTabs(); schedulePreview(); };
-$('#strengthReset').onclick = () => { setStrength(lutStrength($('#lutSelect').value)); markTabs(); schedulePreview(0); };
-refreshGroups();
-$('#lutSelect').onchange = () => { setStrength(lutStrength($('#lutSelect').value)); updateFavBtn(); schedulePreview(); };
+$('#s_strength').oninput = e => { state.s.strength = +e.target.value; afterChange(); };
+$('#strengthReset').onclick = () => { state.s.strength = base().lut === state.s.lut ? base().strength : lutStrength(state.s.lut); afterChange(0); };
 
-// strength: only the editor passes it; elsewhere (compare grid) each look uses its saved default.
-function previewUrl(id, size, lut, before, strength) {
-  const q = new URLSearchParams({size, lut: lut || '', before: before ? 1 : 0, ...state.params,
-    ...(strength !== undefined && lut ? {strength} : {})});
-  return `/api/preview/${id}?${q}`;
+// ---------- border panel ----------
+const SIDES = ['top', 'bottom', 'left', 'right'];
+const SIDE_LABEL = {top: 'Top', bottom: 'Bottom', left: 'Left', right: 'Right'};
+$('#bPresets').innerHTML = BPRESETS.map(([n]) => `<button type="button" class="chip" data-bpreset="${esc(n)}">${n}</button>`).join('');
+$('#bSwatches').innerHTML = SWATCHES.map(([n, c]) => `<button type="button" class="swatch" data-swatch="${c}" title="${n}" style="--c:${c}"><span class="sr-only">${n}</span></button>`).join('');
+$('#bSides').innerHTML = SIDES.map(k => `<div class="bside"><label for="b_${k}">${SIDE_LABEL[k]}</label>
+  <input type="range" id="b_${k}" min="0" max="1000" step="1" value="0">
+  <input type="number" id="bn_${k}" min="0" step="0.1" inputmode="decimal" aria-label="${SIDE_LABEL[k]} size"><span class="unit" data-unitlbl></span></div>`).join('');
+$('#bExtras').innerHTML = [['line', 'Inner line'], ['radius', 'Rounded corners']].map(([k, label]) => `<div class="bside">
+  <label for="b_${k}">${label}</label><input type="range" id="b_${k}" min="0" max="1000" step="1" value="0">
+  <input type="number" id="bn_${k}" min="0" step="0.05" inputmode="decimal" aria-label="${label}"><span class="unit" data-unitlbl></span>
+  ${k === 'line' ? '<input type="color" id="b_line_color" value="#1a1a1a" aria-label="Line colour">' : ''}</div>`).join('');
+// photo short edge in full-size pixels (from the preview), for px <-> % and the slider range
+const shortPx = () => state.photo ? Math.min(state.photo.w, state.photo.h) : 3000;
+// limits per field in the current unit; sliders are quadratic so small borders are easy to set
+function bMax(k) {
+  const pct = state.s.border.unit === 'pct';
+  const m = k === 'line' ? 10 : k === 'radius' ? 50 : 100;
+  return pct ? m : Math.round(m / 100 * shortPx());
+}
+const toSlider = (k, v) => Math.round(1000 * Math.sqrt(Math.min(1, v / bMax(k))));
+const fromSlider = (k, p) => { const v = bMax(k) * (p / 1000) ** 2;
+  return state.s.border.unit === 'pct' ? Math.round(v * (k === 'line' ? 20 : 10)) / (k === 'line' ? 20 : 10) : Math.round(v); };
+function setSide(k, v) {
+  const b = state.s.border; v = Math.max(0, Math.min(bMax(k), +v || 0));
+  const group = b.link === 'all' ? SIDES : b.link === 'pairs' ? ({top: ['top', 'bottom'], bottom: ['top', 'bottom'], left: ['left', 'right'], right: ['left', 'right']})[k] : [k];
+  group.forEach(x => b[x] = v);
+}
+function showBorder() {
+  const b = state.s.border, pct = b.unit === 'pct', base_b = base().border;
+  [...SIDES, 'line', 'radius'].forEach(k => {
+    $('#b_' + k).value = toSlider(k, b[k]); paintRange($('#b_' + k));
+    const n = $('#bn_' + k); if (document.activeElement !== n) n.value = b[k];
+    n.step = pct ? (k === 'line' ? 0.05 : 0.1) : 1; n.max = bMax(k);
+    n.classList.toggle('changed', b[k] !== base_b[k]);
+  });
+  document.querySelectorAll('[data-unitlbl]').forEach(s => s.textContent = pct ? '%' : 'px');
+  document.querySelectorAll('#bLink [data-link]').forEach(x => x.classList.toggle('on', x.dataset.link === b.link));
+  document.querySelectorAll('#bUnit [data-unit]').forEach(x => x.classList.toggle('on', x.dataset.unit === b.unit));
+  $('#b_color').value = b.color; $('#b_line_color').value = b.line_color;
+  document.querySelectorAll('[data-swatch]').forEach(x => x.classList.toggle('on', x.dataset.swatch === b.color));
+  $('#b_format').value = b.format; $('#b_orient').value = b.orient; $('#b_orient').hidden = b.format === 'free' || b.format === '1:1';
+  document.querySelectorAll('[data-bpreset]').forEach(x => {
+    const p = BPRESETS.find(([n]) => n === x.dataset.bpreset)[1];
+    x.classList.toggle('on', Object.entries(p).every(([k, v]) => k === 'link' || (SIDES.includes(k) || k === 'line' || k === 'radius' ? Math.abs(toPct(k, b[k]) - v) < 0.051 : b[k] === v)));
+  });
+  showFinal();
+}
+const toPct = (k, v) => state.s.border.unit === 'pct' ? v : v / shortPx() * 100;
+const fromPct = v => state.s.border.unit === 'pct' ? v : Math.round(v / 100 * shortPx());
+[...SIDES, 'line', 'radius'].forEach(k => {
+  $('#b_' + k).oninput = e => { const v = fromSlider(k, +e.target.value); if (SIDES.includes(k)) setSide(k, v); else state.s.border[k] = v; afterChange(); };
+  $('#bn_' + k).oninput = e => { if (e.target.value === '') return; const v = +e.target.value;
+    if (SIDES.includes(k)) setSide(k, v); else state.s.border[k] = Math.max(0, Math.min(bMax(k), v)); afterChange(); };
+  $('#bn_' + k).onchange = () => showBorder();
+});
+document.querySelectorAll('#bLink [data-link]').forEach(x => x.onclick = () => { state.s.border.link = x.dataset.link;
+  if (x.dataset.link === 'all') setSide('top', state.s.border.top);
+  if (x.dataset.link === 'pairs') { setSide('top', state.s.border.top); setSide('left', state.s.border.left); }
+  afterChange(); });
+// Switching the unit keeps the visible size.
+document.querySelectorAll('#bUnit [data-unit]').forEach(x => x.onclick = () => {
+  const b = state.s.border, to = x.dataset.unit; if (b.unit === to) return;
+  const sp = shortPx();
+  [...SIDES, 'line', 'radius'].forEach(k => b[k] = to === 'px' ? Math.round(b[k] / 100 * sp) : Math.round(b[k] / sp * 1000) / 10);
+  b.unit = to; afterChange(0);
+});
+document.querySelectorAll('[data-bpreset]').forEach(x => x.onclick = () => {
+  const p = BPRESETS.find(([n]) => n === x.dataset.bpreset)[1], b = state.s.border;
+  Object.entries(p).forEach(([k, v]) => b[k] = SIDES.includes(k) || k === 'line' || k === 'radius' ? fromPct(v) : v);
+  afterChange(0);
+});
+document.querySelectorAll('[data-swatch]').forEach(x => x.onclick = () => { state.s.border.color = x.dataset.swatch; afterChange(); });
+$('#b_color').oninput = e => { state.s.border.color = e.target.value; afterChange(); };
+$('#b_line_color').oninput = e => { state.s.border.line_color = e.target.value; afterChange(); };
+$('#b_format').onchange = e => { state.s.border.format = e.target.value; afterChange(0); };
+$('#b_orient').onchange = e => { state.s.border.orient = e.target.value; afterChange(0); };
+function showFinal() {
+  const p = state.photo;
+  const txt = !p ? '' : `Photo ${p.w} × ${p.h} px` + (p.fw !== p.w || p.fh !== p.h ? ` · final ${p.fw} × ${p.fh} px` : '')
+    + (p.ex || p.ey ? ` · format adds ${p.ex ? p.ex + ' px width' : p.ey + ' px height'}` : '');
+  $('#bInfo').textContent = txt || 'Open a photo to see the final size in pixels.';
+  $('#finalSize').textContent = p ? `Final ${p.fw} × ${p.fh} px` : '';
+}
+
+function previewUrl(id, size, s, before) {
+  return `/api/preview/${id}?` + new URLSearchParams({size, before: before ? 1 : 0, s: JSON.stringify(s || {})});
 }
 function openEditor(id) {
   const a = state.assets.find(x => x.id === id); state.current = id;
+  if (state.photoId !== id) { state.photo = null; state.photoId = id; }
   document.querySelectorAll('#manualGrid .tile').forEach(t => t.classList.toggle('current', t.dataset.id === id));
   $('#editor').style.display = 'grid';
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
@@ -719,11 +969,13 @@ function openEditor(id) {
     document.body.classList.add('editing');
   }
   $('#processOne').disabled = a.processed;
+  $('#processOne').textContent = phoneEditor() ? 'Process' : 'Process this picture';
+  closeZoom();
   setSplit(50);
   $('#afterImg').removeAttribute('src'); $('#beforeImg').removeAttribute('src');
   $('#compareBox').classList.remove('ready'); fitPreview();
-  loadImage($('#beforeImg'), previewUrl(id, 1200, '', true), 'before');
-  schedulePreview(0);
+  state.beforeBorder = null;
+  refreshEditor(); schedulePreview(0);
   if (!phoneEditor()) $('#editor').scrollIntoView({behavior: 'smooth'});
 }
 // On phones the editor is a full-screen view: picture on top, settings in tabs below, no page scrolling.
@@ -731,21 +983,19 @@ const PHONE_MQ = window.matchMedia('(max-width: 700px), (max-height: 500px) and 
 const phoneEditor = () => PHONE_MQ.matches;
 function closeEditor() {
   document.body.classList.remove('editing');
-  $('#editor').style.display = 'none';
+  $('#editor').style.display = 'none'; closeZoom();
   document.querySelector(`#manualGrid .tile[data-id="${state.current}"]`)?.scrollIntoView({block: 'center'});
 }
 $('#closeEditor').onclick = () => { if (history.state && history.state.editor) history.back(); else closeEditor(); };
 PHONE_MQ.addEventListener?.('change', () => { if (!phoneEditor() && document.body.classList.contains('editing')) { document.body.classList.remove('editing'); fitPreview(); } });
 window.addEventListener('popstate', () => { if (document.body.classList.contains('editing')) closeEditor(); });
 document.querySelectorAll('.ptabs [data-ptab]').forEach(b => b.onclick = () => { $('#settings').dataset.ptab = b.dataset.ptab; markTabs(); });
-// Highlight the active settings tab and mark tabs whose settings are changed.
+// Highlight the active settings tab and mark tabs whose settings differ from the recipe.
 function markTabs() {
   document.querySelectorAll('.ptabs [data-ptab]').forEach(b => {
-    const g = b.dataset.ptab;
-    b.classList.toggle('active', $('#settings').dataset.ptab === g);
-    b.setAttribute('aria-selected', $('#settings').dataset.ptab === g);
-    b.classList.toggle('changed', g === 'look' ? $('#lutSelect').value !== (state.favorite || '') || state.strength !== lutStrength($('#lutSelect').value)
-      : SLIDERS.some(x => x[5] === g && state.params[x[0]] !== dv(x[0])));
+    const g = b.dataset.ptab, on = $('#settings').dataset.ptab === g;
+    b.classList.toggle('active', on); b.setAttribute('aria-selected', on);
+    b.classList.toggle('changed', groupChanged(g));
   });
 }
 let tmr;
@@ -753,10 +1003,13 @@ function schedulePreview(delay = 350) {
   clearTimeout(tmr);
   tmr = setTimeout(() => {
     if (!state.current) return;
-    loadImage($('#afterImg'), previewUrl(state.current, 1200, $('#lutSelect').value, false, state.strength), 'after');
+    // "Before" = the photo without any look, on the same border, so the two halves line up.
+    const bb = JSON.stringify(state.s.border);
+    if (state.beforeBorder !== bb) { state.beforeBorder = bb; loadImage($('#beforeImg'), previewUrl(state.current, 1200, {border: state.s.border}, true), 'before'); }
+    loadImage($('#afterImg'), previewUrl(state.current, 1200, state.s, false), 'after');
+    if (!$('#zoomBox').hidden) loadZoom();
   }, delay);
 }
-// Load a preview with fetch so a failure shows the real error message.
 const loading = {};
 let active = 0, failed = false;
 async function loadImage(el, url, key) {
@@ -771,6 +1024,12 @@ async function loadImage(el, url, key) {
     if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} throw new Error(m || ('HTTP ' + r.status)); }
     const blob = await r.blob();
     if (token !== loading[key]) return;  // a newer request replaced this one
+    const sz = h => (r.headers.get(h) || '').split('x').map(Number);
+    if (key === 'after' && r.headers.get('X-Final-Size')) {
+      const [w, hh] = sz('X-Photo-Size'), [fw, fh] = sz('X-Final-Size'), [ex, ey] = sz('X-Format-Extra');
+      const first = !state.photo; state.photo = {w, h: hh, fw, fh, ex, ey};
+      if (first) showBorder(); else showFinal();
+    }
     if (el.dataset.obj) URL.revokeObjectURL(el.dataset.obj);
     el.dataset.obj = URL.createObjectURL(blob);
     el.src = el.dataset.obj;
@@ -852,10 +1111,54 @@ $('#afterImg').addEventListener('load', () => {
     $('#editor').scrollIntoView({behavior: 'smooth'});
 });
 
+// ---------- 100 % view ----------
+const zoom = {cx: 0.5, cy: 0.5, seq: 0, beforeUrl: null};
+function closeZoom() { $('#zoomBox').hidden = true; $('#zoomBtn').classList.remove('on'); }
+$('#zoomBtn').onclick = () => { if (!$('#zoomBox').hidden) return closeZoom();
+  $('#zoomBox').hidden = false; $('#zoomBtn').classList.add('on'); loadZoom(); $('#zoomBox').scrollIntoView({block: 'nearest'}); };
+$('#zoomClose').onclick = closeZoom;
+function zoomUrl(before) {
+  const fr = $('#zoomBox').querySelector('.zoom-frame'), dpr = window.devicePixelRatio || 1;
+  // one image pixel = one screen pixel
+  const w = Math.min(1600, Math.round(fr.clientWidth * dpr)), h = Math.min(1200, Math.round(Math.min(window.innerHeight * 0.55, 520) * dpr));
+  return `/api/crop/${state.current}?` + new URLSearchParams({s: JSON.stringify(state.s), cx: zoom.cx, cy: zoom.cy, w, h, before: before ? 1 : 0});
+}
+async function loadZoom() {
+  if (!state.current || $('#zoomBox').hidden) return;
+  const seq = ++zoom.seq, sp = $('#zoomSpin');
+  sp.textContent = 'Rendering at full size… (the first time decodes the whole photo)'; sp.style.color = ''; sp.style.display = 'block';
+  if (zoom.beforeUrl) { URL.revokeObjectURL(zoom.beforeUrl); zoom.beforeUrl = null; }
+  try {
+    const r = await fetch(zoomUrl(false));
+    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} throw new Error(m); }
+    const u = URL.createObjectURL(await r.blob());
+    if (seq !== zoom.seq) return URL.revokeObjectURL(u);
+    const img = $('#zoomImg'); if (img.dataset.obj) URL.revokeObjectURL(img.dataset.obj);
+    img.dataset.obj = u; img.src = u; sp.style.display = 'none';
+  } catch (e) { if (seq === zoom.seq) { sp.textContent = '100 % view failed: ' + e.message; sp.style.color = 'var(--bad)'; } }
+}
+$('#zoomImg').onload = e => { const dpr = window.devicePixelRatio || 1; e.target.style.width = (e.target.naturalWidth / dpr) + 'px'; };
+// pick the spot: tap/click the small preview while the 100 % view is open
+$('#compareBox').addEventListener('click', e => {
+  if ($('#zoomBox').hidden) return;
+  const r = $('#afterImg').getBoundingClientRect();
+  zoom.cx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); zoom.cy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+  loadZoom();
+}, true);
+const zoomBefore = async on => {
+  const img = $('#zoomImg');
+  if (!on) { if (img.dataset.obj) img.src = img.dataset.obj; return; }
+  try { if (!zoom.beforeUrl) { const r = await fetch(zoomUrl(true)); zoom.beforeUrl = URL.createObjectURL(await r.blob()); }
+    img.src = zoom.beforeUrl; } catch {}
+};
+$('#zoomHold').onpointerdown = e => { e.preventDefault(); zoomBefore(true); };
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('#zoomHold').addEventListener(ev, () => zoomBefore(false)));
+
+// Recipe name for the history: the recipe, or "<recipe> (edited)".
+const recipeLabel = s => { const r = recipeOf(state.recipeId); return r ? r.name + (same(s, r.settings) ? '' : ' (edited)') : null; };
 async function startProcess(btn, ids) {
   await busy(btn, async () => {
-    const job = await post('/api/process', {asset_ids: ids, lut: $('#lutSelect').value || null,
-      params: {...state.params, ...($('#lutSelect').value ? {strength: state.strength} : {})}});
+    const job = await post('/api/process', {asset_ids: ids, settings: state.s, recipe: recipeLabel(state.s)});
     toast(`Started: ${job.label}. Follow progress on the Activity tab.`);
     state.selected.clear(); updateProcessBtn(); setTimeout(loadManual, 1500);
   });
@@ -864,23 +1167,30 @@ $('#processOne').onclick = e => state.current && startProcess(e.currentTarget, [
 $('#processSelected').onclick = e => startProcess(e.currentTarget, [...state.selected]);
 
 // ---------- compare grid ----------
+let cmpMode = 'luts';
+document.querySelectorAll('#cmpMode [data-cmp]').forEach(b => b.onclick = () => {
+  cmpMode = b.dataset.cmp; document.querySelectorAll('#cmpMode [data-cmp]').forEach(x => x.classList.toggle('on', x === b)); $('#runCompare').click(); });
 $('#runCompare').onclick = async () => {
   if (!state.assets.length) await loadManual();
   const ids = state.selected.size ? [...state.selected].slice(0, 6) : state.assets.slice(0, 4).map(a => a.id);
   if (!ids.length) { $('#cmpOut').innerHTML = '<div class="empty"><b>No pictures to compare</b>Add pictures to the manual album first.</div>'; return; }
-  const rows = [{id: '', name: 'Original (neutral)'}, ...state.luts];
-  $('#cmpOut').innerHTML = `<table>${rows.map(l => `<tr class="${l.id && l.id === state.favorite ? 'fav' : ''}">
-    <td class="name">${esc(l.name)}${l.id ? ` <button class="star ${l.id === state.favorite ? 'on' : ''}" data-cfav="${esc(l.id)}" title="Use for automatic processing">★</button>` : ''}</td>
-    ${ids.map(id => `<td><img loading="lazy" src="${previewUrl(id, 440, l.id, !l.id)}" alt=""></td>`).join('')}</tr>`).join('')}</table>`;
-  document.querySelectorAll('[data-cfav]').forEach(b => b.onclick = async () => { await setFav(b.dataset.cfav); $('#runCompare').click(); });
+  const rows = [{id: '', name: 'Original (neutral)', before: true},
+    ...(cmpMode === 'luts' ? state.luts.map(l => ({id: l.id, name: l.name, s: {...state.s, lut: l.id, strength: lutStrength(l.id)}}))
+      : state.recipes.map(r => ({id: r.id, name: r.name, s: r.settings, recipe: r})))];
+  $('#cmpOut').innerHTML = `<table>${rows.map(l => `<tr class="${l.recipe?.favorite ? 'fav' : ''}">
+    <td class="name">${esc(l.name)}${l.recipe ? ` <button class="star ${l.recipe.favorite ? 'on' : ''}" data-cfav="${esc(l.id)}" title="Make this the favourite recipe">★</button>` : ''}
+      ${l.recipe?.lut_missing ? '<span class="pill bad">LUT missing</span>' : ''}</td>
+    ${ids.map(id => `<td><img loading="lazy" src="${previewUrl(id, 440, l.s, l.before)}" alt=""></td>`).join('')}</tr>`).join('')}</table>`;
+  document.querySelectorAll('[data-cfav]').forEach(b => b.onclick = async () => { await setFavRecipe(b.dataset.cfav); $('#runCompare').click(); });
 };
 
 // ---------- history ----------
 async function loadHistory() {
-  const rows = await api('/api/history');
+  const [rows, sets] = await Promise.all([api('/api/history'), api('/api/sets')]);
   $('#histTable').innerHTML = rows.length ? rows.map(r => `<tr>
-    <td class="fn">${esc(r.filename)}</td><td class="alb">${esc(r.album_name)}</td><td class="lut">${esc(lutName(r.lut))}</td>
-    <td class="mode"><span class="pill ${r.mode === 'auto' ? 'auto' : ''}">${esc(r.mode)}</span></td>
+    <td class="fn">${esc(r.filename)}</td><td class="alb">${esc(r.album_name)}</td>
+    <td class="lut">${esc(r.recipe || lutName(r.lut))}${r.recipe ? ` <span class="muted small">${esc(lutName(r.lut))}</span>` : ''}</td>
+    <td class="mode"><span class="pill ${r.mode === 'auto' ? 'auto' : ''}">${esc(r.mode)}${r.set_id ? ' · set' : ''}</span></td>
     <td class="num muted">${esc((r.created_at || '').replace('T', ' ').slice(0, 16))}</td>
     <td class="act"><button class="ghost small" data-undo="${esc(r.raw_id)}">Undo</button></td></tr>`).join('')
     : '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Nothing processed yet.</td></tr>';
@@ -890,6 +1200,14 @@ async function loadHistory() {
     if (ok) toast('Undone. The original is back in the manual album.');
     loadHistory(); loadManual();
   });
+  $('#setList').innerHTML = sets.length ? '<h3>Sets</h3>' + sets.slice(0, 8).map(st => {
+    const n = k => st.items.filter(i => i.status === k).length;
+    return `<div class="job"><span class="t">${esc(st.created_at.slice(5, 16).replace('T', ' '))}</span>
+      <span>${esc(st.label)} <span class="muted">· ${n('done')} done${n('failed') ? `, ${n('failed')} failed` : ''}${n('skipped') ? `, ${n('skipped')} skipped` : ''}${n('undone') ? `, ${n('undone')} undone` : ''}</span></span>
+      <span class="jr"><span class="pill ${jobPill(st.status)}">${esc(st.status)}</span>
+        <button class="ghost small" data-setopen="${esc(st.id)}">Details</button></span></div>`;
+  }).join('') : '';
+  document.querySelectorAll('[data-setopen]').forEach(b => b.onclick = () => showSetProgress(b.dataset.setopen));
 }
 
 // ---------- activity ----------
@@ -1116,75 +1434,170 @@ async function loadVideoJobs() {
 }
 setInterval(() => { if ($('#video').classList.contains('active') && vJobsRunning) loadVideoJobs(); }, 2500);
 
-// ---------- favourite page ----------
-// A draft of the favourite; nothing changes until "Save favourite".
-const fav = {lut: null, params: ZERO(), timer: null, seq: 0,
-             dirty() { return this.lut !== null && (this.lut !== state.favorite || !sameParams(this.params, state.favParams)); }};
-$('#favSliders').innerHTML = GROUPS.map(([g, title, help]) => `
-  <div class="group"><div class="group-head"><span class="field-label" title="${esc(help)}">${title}</span></div>
-    ${g === 'film' ? `<div class="finishes">${FINISHES.map(([n, gr, vi]) =>
-      `<button type="button" class="chip" data-ffinish="${gr},${vi}" title="Grain ${gr}, vignette ${vi}">${n}</button>`).join('')}</div>` : ''}
-    ${SLIDERS.filter(x => x[5] === g).map(([k, label, min, max, step, , ends]) => `
-      <div class="slider ${ends ? 'centred' : ''}">
-        <div class="s-head"><label for="fs_${k}">${label}</label><output class="val" id="fv_${k}" for="fs_${k}">${fmt(k, 0)}</output></div>
-        <input type="range" id="fs_${k}" min="${min}" max="${max}" step="${step}" value="0">
-        ${ends ? `<div class="ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}
-      </div>`).join('')}
-    <p class="group-help">${help}</p>
-  </div>`).join('');
-function fShow(k) {
-  const el = $('#fs_' + k); el.value = fav.params[k]; paintRange(el);
-  $('#fv_' + k).textContent = fmt(k, el.value); $('#fv_' + k).classList.toggle('changed', +el.value !== 0);
-}
-function favState() {
-  const d = fav.dirty();
-  $('#favSave').disabled = !d || !fav.lut; $('#favRevert').disabled = !d;
-  $('#favStatus').textContent = d ? 'Not saved yet' : 'Saved · in use';
-  $('#favStatus').classList.toggle('unsaved', d);
-  document.querySelectorAll('[data-ffinish]').forEach(b => { const [gr, vi] = b.dataset.ffinish.split(',').map(Number);
-    b.classList.toggle('on', fav.params.grain === gr && fav.params.vignette === vi); });
-}
-function renderFavLooks() {
-  $('#favLooks').innerHTML = state.luts.map(l => `<button type="button" role="radio" aria-checked="${l.id === fav.lut}"
-      class="look ${l.id === fav.lut ? 'on' : ''}" data-flook="${esc(l.id)}"><span class="nm">${esc(l.name)}</span>
-      ${l.id === state.favorite ? '<span class="fv" title="Saved favourite">★</span>' : ''}
-      ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
-  document.querySelectorAll('[data-flook]').forEach(b => b.onclick = () => { fav.lut = b.dataset.flook; renderFavLooks(); favChanged(); });
-}
-function favStrengthNote() {
-  $('#favStrength').textContent = fav.lut ? `Strength ${Math.round(lutStrength(fav.lut))} %: this look's default, used by automatic runs. Change it on the LUTs page.` : '';
-}
-function favChanged() { favStrengthNote(); favState(); clearTimeout(fav.timer); fav.timer = setTimeout(favPreview, 350); }
-function favPreview() {
-  const a = state.assets.find(x => x.id === state.current) || state.assets[0], img = $('#favImg');
-  if (!a) { img.removeAttribute('src'); $('#favSpin').style.display = 'none';
-    $('#favPrevNote').textContent = 'Put a picture in the manual album to see a preview here.'; return; }
-  $('#favPrevNote').textContent = 'Preview on ' + a.name;
-  const url = `/api/preview/${a.id}?` + new URLSearchParams({size: 1200, lut: fav.lut || '', before: 0, ...fav.params});
-  const seq = ++fav.seq; $('#favSpin').textContent = 'Rendering…'; $('#favSpin').style.display = 'block';
-  const tmp = new Image();
-  tmp.onload = () => { if (seq === fav.seq) { img.src = url; $('#favSpin').style.display = 'none'; } };
-  tmp.onerror = () => { if (seq === fav.seq) $('#favSpin').textContent = 'Preview failed'; };
-  tmp.src = url;
-}
-async function openFavPage() {
+// ---------- recipes page ----------
+function recSample() { return state.assets.find(x => x.id === state.current) || state.assets[0]; }
+async function openRecipesPage() {
   if (!state.luts.length) await loadLuts();
   if (!state.assets.length) await loadManual();
-  fav.lut = state.favorite; fav.params = {...state.favParams};
-  renderFavLooks(); SLIDERS.forEach(([k]) => fShow(k)); favStrengthNote(); favState(); favPreview();
+  await loadRecipes();
+  const a = recSample();
+  $('#recPrevNote').textContent = a ? `Previews on ${a.name}.` : 'Put a picture in the manual album to see previews here.';
+  $('#recGrid').innerHTML = state.recipes.length ? state.recipes.map(r => `<div class="panel rec ${r.favorite ? 'fav' : ''}">
+      <div class="rec-ph">${a ? `<img loading="lazy" src="${previewUrl(a.id, 520, r.settings)}" alt="">` : ''}</div>
+      <div class="rec-body"><div class="rec-title"><button class="star ${r.favorite ? 'on' : ''}" data-rfav="${esc(r.id)}"
+        title="${r.favorite ? 'The favourite recipe' : 'Make this the favourite recipe'}">★</button><b>${esc(r.name)}</b></div>
+        <p class="muted small">${esc(r.summary)}</p>
+        ${r.lut_missing ? '<p class="err small">Its LUT is missing. Open it in the editor and pick another LUT.</p>' : ''}
+        <div class="rec-btns"><button class="small" data-redit="${esc(r.id)}">Edit in editor</button>
+          <button class="ghost small" data-rren="${esc(r.id)}">Rename</button>
+          <button class="ghost small" data-rdup="${esc(r.id)}">Duplicate</button>
+          ${r.favorite ? '' : `<button class="danger small" data-rdel="${esc(r.id)}">Delete</button>`}</div></div></div>`).join('')
+    : '<div class="empty"><b>No recipes yet</b>Make one in the editor: Look tab, "Save as new…".</div>';
+  const R = id => recipeOf(id);
+  document.querySelectorAll('[data-rfav]').forEach(b => b.onclick = () => !R(b.dataset.rfav).favorite && busy(b, async () => { await setFavRecipe(b.dataset.rfav); openRecipesPage(); }));
+  document.querySelectorAll('[data-redit]').forEach(b => b.onclick = () => {
+    if (state.recipeId !== b.dataset.redit && !same(state.s, base()) && !confirm('Replace your unsaved editor changes with this recipe?')) return;
+    useRecipe(b.dataset.redit); goTab('manual');
+    const a = recSample(); if (a) openEditor(a.id); else toast('Add a picture to the manual album to edit with a preview.');
+  });
+  document.querySelectorAll('[data-rren]').forEach(b => b.onclick = () => {
+    const name = prompt('New name', R(b.dataset.rren).name); if (!name) return;
+    busy(b, async () => { await api('/api/recipes/' + b.dataset.rren, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})});
+      await openRecipesPage(); refreshEditor(); });
+  });
+  document.querySelectorAll('[data-rdup]').forEach(b => b.onclick = () => busy(b, async () => { const n = await post(`/api/recipes/${b.dataset.rdup}/duplicate`);
+    toast(`Created "${n.name}".`); await openRecipesPage(); }));
+  document.querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => {
+    if (!confirm(`Delete the recipe "${R(b.dataset.rdel).name}"? Photos already processed keep their own copy of the settings.`)) return;
+    busy(b, async () => { await api('/api/recipes/' + b.dataset.rdel, {method: 'DELETE'}); await openRecipesPage(); refreshEditor(); });
+  });
 }
-SLIDERS.forEach(([k]) => {
-  $('#fs_' + k).oninput = e => { fav.params[k] = parseFloat(e.target.value); fShow(k); favChanged(); };
-  $('#fs_' + k).ondblclick = () => { fav.params[k] = 0; fShow(k); favChanged(); };
-});
-document.querySelectorAll('[data-ffinish]').forEach(b => b.onclick = () => {
-  const [gr, vi] = b.dataset.ffinish.split(',').map(Number); fav.params.grain = gr; fav.params.vignette = vi;
-  fShow('grain'); fShow('vignette'); favChanged(); });
-$('#favRevert').onclick = () => openFavPage();
-$('#favSave').onclick = e => busy(e.currentTarget, () => saveFavourite(fav.lut, {...fav.params})).then(favState);
+
+// ---------- Apply to set ----------
+const sd = {step: 1, ids: [], pick: new Set(), excluded: new Set(), adjust: {}, setId: null, timer: null};
+const copyGroups = () => [...document.querySelectorAll('[data-copy]')].filter(x => x.checked).map(x => x.dataset.copy);
+const COPY = {look: ['lut', 'strength'], exposure: ['exposure'], wb: ['temp', 'tint'], glow: ['halation', 'bloom'], grain: ['grain'],
+  vignette: ['vignette'], border: ['border']};
+// Each photo: the recipe's settings, with the ticked groups copied from the edited photo, plus its own adjustments.
+function setSettings(id) {
+  if (id === state.current) return clone(state.s);
+  const out = base();
+  copyGroups().forEach(g => COPY[g].forEach(k => out[k] = clone(state.s[k])));
+  Object.assign(out, sd.adjust[id] || {});
+  return out;
+}
+function setCandidates() {
+  const scope = document.querySelector('[name=setScope]:checked').value, cur = state.assets.find(a => a.id === state.current);
+  const reproc = $('#setReprocess').checked;
+  let list = scope === 'day' ? state.assets.filter(a => a.date === cur?.date) : scope === 'album' ? state.assets : state.assets.filter(a => sd.pick.has(a.id));
+  return list.filter(a => reproc || !a.processed);
+}
+function setOpen() {
+  if (!state.current) return;
+  const cur = state.assets.find(a => a.id === state.current);
+  Object.assign(sd, {step: 1, excluded: new Set(), adjust: {}, setId: null}); clearInterval(sd.timer);
+  if (!sd.pick.size) sd.pick = new Set([state.current]);
+  $('#setFrom').textContent = `Copies the settings of ${cur.name} to other photos in the manual album.`;
+  const r = recipeOf(state.recipeId);
+  $('#setBaseNote').textContent = `Unticked settings come from ${r ? 'the recipe "' + r.name + '"' : 'the neutral defaults'}. `
+    + 'Exposure and white balance are unticked so each photo keeps its own light.';
+  $('#setDayTxt').textContent = `Same day (${cur.date}) · ${state.assets.filter(a => a.date === cur.date).length} photos`;
+  $('#setAlbumTxt').textContent = `The whole manual album · ${state.assets.length} photos`;
+  $('#setPick').innerHTML = state.assets.map(a => `<label class="tile ${sd.pick.has(a.id) ? 'sel' : ''} ${a.processed ? 'done' : ''}" data-id="${a.id}">
+    <input type="checkbox" ${sd.pick.has(a.id) ? 'checked' : ''}>${a.processed ? '<span class="badge">Done</span>' : ''}
+    <img loading="lazy" src="/api/thumb/${a.id}" alt=""><div class="cap"><span class="fn">${esc(a.name)}</span><span>${esc(a.date)}</span></div></label>`).join('');
+  document.querySelectorAll('#setPick input').forEach(cb => cb.onchange = () => {
+    const id = cb.closest('.tile').dataset.id; cb.checked ? sd.pick.add(id) : sd.pick.delete(id); cb.closest('.tile').classList.toggle('sel', cb.checked); setStepUi(); });
+  $('#setDlg').hidden = false; document.body.classList.add('modal-open'); setStepUi();
+}
+$('#setOpen').onclick = setOpen;
+document.querySelectorAll('[name=setScope], #setReprocess, [data-copy]').forEach(x => x.onchange = setStepUi);
+function setStepUi() {
+  $('#setStep1').hidden = sd.step !== 1; $('#setStep2').hidden = sd.step !== 2; $('#setStep3').hidden = sd.step !== 3;
+  $('#setPick').hidden = document.querySelector('[name=setScope]:checked').value !== 'pick';
+  $('#setBack').hidden = sd.step !== 2; $('#setRetry').hidden = true; $('#setUndo').hidden = true; $('#setNext').hidden = false;
+  if (sd.step === 1) { const n = setCandidates().length; $('#setNext').textContent = `Show preview (${n})`; $('#setNext').disabled = !n;
+    $('#setMsg').textContent = n ? '' : 'No photos to process (already done ones need "Reprocess").'; }
+  if (sd.step === 2) { const n = sd.ids.filter(i => !sd.excluded.has(i)).length; $('#setNext').textContent = `Process ${n} photo${n === 1 ? '' : 's'}`;
+    $('#setNext').disabled = !n; $('#setMsg').textContent = ''; }
+  if (sd.step === 3) $('#setNext').hidden = true;
+}
+function setGrid() {
+  $('#setGrid').innerHTML = sd.ids.map(id => { const a = state.assets.find(x => x.id === id), adj = sd.adjust[id] || {};
+    return `<div class="set-tile ${sd.excluded.has(id) ? 'off' : ''}" data-id="${id}">
+      <div class="ph"><img loading="lazy" src="${previewUrl(id, 420, setSettings(id))}" alt=""></div>
+      <div class="cap"><label><input type="checkbox" ${sd.excluded.has(id) ? '' : 'checked'}> <span class="fn">${esc(a.name)}</span></label>
+        ${id === state.current ? '<span class="muted small">edited photo</span>' : `<button type="button" class="linkbtn" data-adj>${Object.keys(adj).length ? 'Adjusted' : 'Adjust'}</button>`}
+        ${a.processed ? '<span class="pill">reprocess</span>' : ''}</div>
+      <div class="adj" hidden>${[['exposure', 'Exposure', -2, 2, 0.1], ['temp', 'Temperature', -100, 100, 1], ['tint', 'Tint', -100, 100, 1]].map(([k, l, mn, mx, st]) =>
+        `<label class="small">${l} <output>${fmt(k, (setSettings(id))[k])}</output><input type="range" data-ak="${k}" min="${mn}" max="${mx}" step="${st}" value="${setSettings(id)[k]}"></label>`).join('')}</div></div>`; }).join('');
+  document.querySelectorAll('.set-tile').forEach(t => { const id = t.dataset.id;
+    t.querySelector('input[type=checkbox]').onchange = e => { e.target.checked ? sd.excluded.delete(id) : sd.excluded.add(id); t.classList.toggle('off', !e.target.checked); setStepUi(); };
+    const adj = t.querySelector('[data-adj]'); if (adj) adj.onclick = () => t.querySelector('.adj').hidden = !t.querySelector('.adj').hidden;
+    let tm; t.querySelectorAll('[data-ak]').forEach(r => r.oninput = () => {
+      sd.adjust[id] = {...(sd.adjust[id] || {}), [r.dataset.ak]: +r.value}; r.previousElementSibling.textContent = fmt(r.dataset.ak, r.value);
+      if (adj) adj.textContent = 'Adjusted';
+      clearTimeout(tm); tm = setTimeout(() => t.querySelector('img').src = previewUrl(id, 420, setSettings(id)), 400); });
+  });
+}
+$('#setNext').onclick = e => {
+  if (sd.step === 1) { sd.ids = setCandidates().map(a => a.id); sd.step = 2; setGrid(); setStepUi(); return; }
+  if (sd.step === 2) busy(e.currentTarget, async () => {
+    const lab = recipeLabel(state.s);
+    const items = sd.ids.filter(i => !sd.excluded.has(i)).map(id => ({asset_id: id, name: state.assets.find(a => a.id === id).name,
+      settings: {...setSettings(id), ...(lab ? {_recipe: lab} : {})}}));
+    const cur = state.assets.find(a => a.id === state.current);
+    const st = await post('/api/sets', {items, reprocess: $('#setReprocess').checked, label: `${items.length} photo(s) like ${cur.name}`});
+    showSetProgress(st.id);
+  });
+};
+$('#setBack').onclick = () => { sd.step = 1; setStepUi(); };
+function closeSet() { $('#setDlg').hidden = true; document.body.classList.remove('modal-open'); clearInterval(sd.timer); }
+$('#setClose').onclick = closeSet;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#setDlg').hidden) closeSet(); });
+async function showSetProgress(id) {
+  sd.setId = id; sd.step = 3; $('#setDlg').hidden = false; document.body.classList.add('modal-open'); setStepUi();
+  $('#setTitle').textContent = 'Apply to set';
+  clearInterval(sd.timer);
+  const tick = async () => {
+    let st; try { st = await api('/api/sets/' + id); } catch (e) { return; }
+    const n = k => st.items.filter(i => i.status === k).length, total = st.items.length, fin = n('done') + n('failed') + n('skipped') + n('undone');
+    $('#setTitle').textContent = 'Set: ' + st.label;
+    $('#setProgTxt').textContent = `${n('done')} of ${total} done` + (n('failed') ? ` · ${n('failed')} failed` : '') + (n('skipped') ? ` · ${n('skipped')} skipped` : '') + (n('undone') ? ` · ${n('undone')} undone` : '');
+    $('#setState').textContent = st.status; $('#setState').className = 'pill ' + jobPill(st.status);
+    $('#setBar').style.width = Math.round(100 * fin / Math.max(1, total)) + '%';
+    $('#setFails').innerHTML = st.items.filter(i => i.status === 'failed' || i.status === 'skipped').map(i =>
+      `<li class="${i.status === 'failed' ? 'error' : ''}"><b>${esc(i.name || i.asset_id)}</b> · ${esc(i.error || i.status)}</li>`).join('');
+    const live = st.status === 'queued' || st.status === 'running';
+    $('#setRetry').hidden = live || !n('failed'); $('#setUndo').hidden = live || !n('done');
+    if (!live) { clearInterval(sd.timer); loadManual(); }
+  };
+  await tick(); sd.timer = setInterval(tick, 2000);
+}
+$('#setRetry').onclick = e => busy(e.currentTarget, async () => { await post(`/api/sets/${sd.setId}/retry`); showSetProgress(sd.setId); });
+$('#setUndo').onclick = e => { if (!confirm('Undo this whole set? Its results go to the Immich trash and the originals go back into the manual album.')) return;
+  busy(e.currentTarget, async () => { const r = await post(`/api/sets/${sd.setId}/undo`); toast(`Set undone: ${r.undone} photo(s) reverted.`);
+    await showSetProgress(sd.setId); loadHistory(); }); };
+
+// ---------- video editor defaults (favourite recipe) ----------
+function syncVideoDefaults(force = false) {
+  const vWas = $('#vLut').options.length ? $('#vLut').value : null;
+  fillVideoLuts();
+  if (force || vWas === null || (vWas === (vs.favWas?.lut || '') && sameParams(vs.params, vs.favWas?.params || {}))) {
+    $('#vLut').value = state.favorite || '';
+    vSetStrength(state.favRecipe ? norm(state.favRecipe.settings).strength ?? lutStrength(state.favorite) : 100);
+    SLIDERS.forEach(([k]) => vSet(k, dv(k)));
+    if (vs.cur) vChanged(0);
+  } else $('#vLut').value = vWas;
+  vs.favWas = {lut: state.favorite, params: {...state.favParams}};
+  markVTabs();
+}
 
 // ---------- start ----------
-(async () => { await loadStatus(); await loadLuts(); syncDefaults({}, true); loadManual(); })();
+(async () => {
+  await loadStatus(); await loadLuts(); await loadRecipes();
+  useRecipe(state.favRecipe?.id || null); syncVideoDefaults(true); loadStatus(); loadManual();
+})();
 </script>
 </body>
 </html>
