@@ -85,7 +85,8 @@ def test_normal_unchanged_and_parity():
     rng = np.random.default_rng(1)
     lin = rng.random((64, 96, 3), dtype=np.float32)
     lut = luts.load(lut_id)
-    params = luts.with_strength(lut_id, {"exposure": 0.3, "temp": 20, "tint": -5, "grain": 30, "vignette": 20})
+    # grain 0: the grain was replaced in 0.7.0 (similar strength, new pattern), the rest is unchanged
+    params = luts.with_strength(lut_id, {"exposure": 0.3, "temp": 20, "tint": -5, "grain": 0, "vignette": 20})
     new = processing.render(lin, lut, processing.clean_params(params), seed=3)
     if OLD:
         old_proc = _load_old_processing()

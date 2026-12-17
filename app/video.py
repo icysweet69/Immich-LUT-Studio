@@ -27,7 +27,7 @@ from datetime import datetime
 import numpy as np
 from PIL import Image
 
-from . import config, db, luts, processing, worker
+from . import config, db, look, luts, processing, worker
 from .immich import client
 
 CACHE = os.path.join(config.VIDEO_DIR, "cache")
@@ -388,7 +388,6 @@ def _run_manual(job, asset_ids, lut_id, params):
 def auto_pass(job):
     if not (db.get_setting("auto_enabled", True) and db.get_setting("auto_video", True)):
         return
-    fav = db.get_setting("favorite_lut")
     album_id = client.ensure_album(config.AUTO_ALBUM)
     vids = [a for a in client.album_assets(album_id) if is_video(a)]
     done = db.processed_ids()
@@ -396,8 +395,15 @@ def auto_pass(job):
     if leftovers:
         client.remove_from_album(album_id, leftovers)
     todo = [a for a in vids if a["id"] not in done]
-    if not todo or not fav:
+    if not todo:
         return
+    # Favourite recipe: LUT, strength, exposure, white balance, grain and vignette
+    # (halation, bloom and borders are photo-only). Missing LUT = stop, never another LUT.
+    fav_recipe = worker.favourite_for_auto(len(todo), "video(s)")
+    if not fav_recipe:
+        return
+    fav = fav_recipe["settings"]["lut"]
+    fav_params = look.legacy_params(fav_recipe["settings"])
     job["total"] = len(todo)
     job["label"] = f"Auto: {len(todo)} video(s)"
     db.log(f"Auto run: {len(todo)} new video(s) in '{config.AUTO_ALBUM}'")
@@ -405,8 +411,7 @@ def auto_pass(job):
         if job.get("cancel"):
             break
         try:
-            process_video(a["id"], fav, processing.clean_params(db.get_setting("favorite_params")),
-                          "auto", album_id, job)  # whole favourite, like photos
+            process_video(a["id"], fav, fav_params, "auto", album_id, job)
         except Exception as e:
             if job.get("cancel"):
                 break

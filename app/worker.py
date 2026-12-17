@@ -11,7 +11,7 @@ import numpy as np
 from collections import OrderedDict
 from datetime import datetime
 
-from . import config, db, luts, processing
+from . import config, db, look, luts, processing, recipes
 from .immich import OUTPUT_DEVICE_ID, client
 
 _jobs = OrderedDict()
@@ -119,6 +119,8 @@ def drop_cached(asset_id):
         pass
     with _preview_lock:
         _previews.pop(asset_id, None)
+    if _full["id"] == asset_id:
+        _full.update(id=None, lin=None)
 
 
 def clear_cache():
@@ -131,13 +133,14 @@ def clear_cache():
 
 
 def decode_original(asset_id, half_size=False):
-    """Decode the cached original; if the cached copy is broken, download it again once."""
+    """Decode the cached original -> (linear image, full-size (h, w)).
+    If the cached copy is broken, download it again once."""
     try:
-        return processing.decode(fetch_original(asset_id), half_size=half_size)
+        return processing.decode_info(fetch_original(asset_id), half_size=half_size)
     except Exception as first:
         db.log(f"Could not read cached original {asset_id} ({first}); downloading again", "warning")
         drop_cached(asset_id)
-        return processing.decode(fetch_original(asset_id), half_size=half_size)
+        return processing.decode_info(fetch_original(asset_id), half_size=half_size)
 
 
 # ---------------- preview cache ----------------
@@ -154,6 +157,7 @@ def _asset_lock(asset_id):
 
 
 def preview_base(asset_id):
+    """(linear image of at most PREVIEW_SIDE, full-size (h, w) of the photo)."""
     require_input(asset_id)
     # The lock makes parallel previews of the same picture wait for one decode.
     with _asset_lock(asset_id):
@@ -161,28 +165,92 @@ def preview_base(asset_id):
             if asset_id in _previews:
                 _previews.move_to_end(asset_id)
                 return _previews[asset_id]
-        lin = decode_original(asset_id, half_size=True)
+        lin, full = decode_original(asset_id, half_size=True)
         lin = processing.resize_linear(lin, PREVIEW_SIDE)
         with _preview_lock:
-            _previews[asset_id] = lin
+            _previews[asset_id] = (lin, full)
             while len(_previews) > 12:
                 _previews.popitem(last=False)
-        return lin
+        return lin, full
 
 
-def render_preview(asset_id, lut_id, params, max_side, before=False):
-    lin = processing.resize_linear(preview_base(asset_id), max_side)
+def resolve(settings, lut_id=None):
+    """Complete settings with the LUT's default strength filled in, plus the loaded LUT.
+    Raises ValueError if the LUT is missing (never falls back to another LUT)."""
+    s = look.clean(settings, lut_id)
+    lut = None
+    if s["lut"]:
+        try:
+            lut = luts.load(s["lut"])
+        except Exception:
+            raise ValueError(f"LUT '{look.summary(look.clean({'lut': s['lut']}))}' is missing")
+        if s["strength"] is None:
+            s["strength"] = luts.default_strength(s["lut"])
+    return s, lut
+
+
+def final_size(full, s):
+    """Size info of the finished JPEG: photo (w, h), final (w, h) with border, extra from the format."""
+    fh, fw = full
+    info = {"photo": (fw, fh), "final": (fw, fh), "extra": (0, 0)}
+    if look.has_border(s):
+        L = processing.border_layout(fw, fh, s["border"])
+        info.update(final=(L["width"], L["height"]), extra=(L["extra_x"], L["extra_y"]))
+    return info
+
+
+def render_preview(asset_id, settings, max_side, before=False):
+    """Preview JPEG + size info. Exactly the processing of the final file, on a smaller copy."""
+    base, full = preview_base(asset_id)
+    lin = processing.resize_linear(base, max_side)
+    if before:  # the untouched photo, on the same border so before/after line up
+        s = look.clean({"border": (settings or {}).get("border")})
+        return processing.jpeg_bytes(processing.render(lin, None, s, frame=full)), final_size(full, s)
+    s, lut = resolve(settings)
+    rgb = processing.render(lin, lut, s, seed=processing.seed_for(asset_id), frame=full)
+    return processing.jpeg_bytes(rgb), final_size(full, s)
+
+
+_full = {"id": None, "lin": None}
+_full_lock = threading.Lock()
+
+
+def full_res(asset_id):
+    """Full-size decode of one picture for 100 % views (only the last one is kept)."""
+    require_input(asset_id)
+    with _full_lock:
+        if _full["id"] != asset_id:
+            _full.update(id=None, lin=None)
+            lin, _ = decode_original(asset_id)
+            _full.update(id=asset_id, lin=lin)
+        return _full["lin"]
+
+
+def render_crop(asset_id, settings, cx, cy, w=900, h=640, before=False):
+    """100 % view: a crop of the full-size result around (cx, cy) (0..1), without border."""
+    lin = full_res(asset_id)
+    fh, fw = lin.shape[:2]
+    w, h = min(w, fw), min(h, fh)
+    x0 = int(min(max(0, cx * fw - w / 2), fw - w))
+    y0 = int(min(max(0, cy * fh - h / 2), fh - h))
+    crop = lin[y0:y0 + h, x0:x0 + w]
     if before:
-        return processing.jpeg_bytes(processing.render(lin, None, None))
-    lut = luts.load(lut_id) if lut_id else None
-    params = luts.with_strength(lut_id, params)
-    return processing.jpeg_bytes(processing.render(lin, lut, params, seed=7))
+        return processing.jpeg_bytes(processing.render(crop, None, None, border=False), 92)
+    s, lut = resolve(settings)
+    base, _ = preview_base(asset_id)
+    rgb = processing.render(crop, lut, s, seed=processing.seed_for(asset_id), frame=(fh, fw),
+                            region=(x0, y0, x0 + w, y0 + h), context=base, border=False)
+    return processing.jpeg_bytes(rgb, 92)
 
 
 def render_trial(asset_id, lut, params, max_side):
     """Preview with an in-memory LUT (LUT settings dialog). asset_id None = built-in test chart."""
-    lin = processing.resize_linear(preview_base(asset_id), max_side) if asset_id else test_chart()
-    return processing.jpeg_bytes(processing.render(lin, lut, params, seed=7))
+    if asset_id:
+        base, full = preview_base(asset_id)
+        lin = processing.resize_linear(base, max_side)
+    else:
+        lin, full = test_chart(), None
+    return processing.jpeg_bytes(processing.render(lin, lut, params, seed=7, frame=full))
 
 
 _chart = None
@@ -211,32 +279,44 @@ def test_chart():
 
 
 # ---------------- processing ----------------
-def process_asset(raw_id, lut_id, params, mode, source_album_id):
+def _delete_output(output_id):
+    """Move a LUT Studio result to the Immich trash (never anything LUT Studio didn't upload)."""
+    out = client.asset(output_id)
+    if out.get("deviceId") != OUTPUT_DEVICE_ID:
+        raise OutOfScope(f"{output_id} was not uploaded by LUT Studio, not deleting it")
+    client.delete_assets([output_id])
+
+
+def process_asset(raw_id, settings, mode, source_album_id, reprocess=False, recipe=None, set_id=None):
+    """Render one photo at full size with the shared pipeline, upload it, sort it into the day
+    album and record a copy of the settings used. With reprocess, an earlier result is
+    replaced, but only after the new one was uploaded."""
     # Always a fresh check against the album this run takes pictures from.
-    require_input(raw_id, (mode,), fresh=True)
-    if db.is_processed(raw_id):
-        db.log(f"Skipped {raw_id}: already processed (undo it first to redo)", "info")
-        return "skipped"
+    require_input(raw_id, (mode if mode in ("auto", "manual") else "manual",), fresh=True)
+    old = db.get_processed(raw_id)
+    if old and not reprocess:
+        db.log(f"Skipped {raw_id}: already processed (undo it first, or tick reprocess)", "info")
+        return "skipped", None
     asset = client.asset(raw_id)
     if not _is_image(asset):
         db.log(f"Skipped {asset.get('originalFileName')}: not a photo", "info")
-        return "skipped"
+        return "skipped", None
     name = asset.get("originalFileName") or f"{raw_id}.jpg"
-    lut = luts.load(lut_id) if lut_id else None
-    params = processing.clean_params(luts.with_strength(lut_id, params))
+    s, lut = resolve(settings)
 
-    lin = decode_original(raw_id)
+    lin, _ = decode_original(raw_id)
     src = fetch_original(raw_id)
-    rgb8 = processing.render(lin, lut, params, seed=hash(raw_id) & 0xFFFFFFFF)
+    rgb8 = processing.render(lin, lut, s, seed=processing.seed_for(raw_id))
     del lin
 
     out_name = processing.output_name(name)
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, out_name)
+        size = (rgb8.shape[1], rgb8.shape[0])
         processing.save_jpeg(rgb8, out)
         del rgb8
         try:
-            processing.copy_metadata(src, out)
+            processing.copy_metadata(src, out, size)
         except Exception as e:  # keep going, the picture itself is fine
             db.log(f"Metadata copy failed for {name}: {e}", "warning")
         created = asset.get("fileCreatedAt") or datetime.now().isoformat()
@@ -245,20 +325,50 @@ def process_asset(raw_id, lut_id, params, mode, source_album_id):
     album = album_name_for(asset)
     album_id = client.ensure_album(album)
     client.add_to_album(album_id, [new_id])
+    if old:  # reprocess: the new file is safely in Immich, now retire the old one
+        try:
+            _delete_output(old["output_id"])
+        except Exception as e:
+            db.log(f"Reprocess: could not move the earlier result of {name} to the trash ({e})", "warning")
     if source_album_id:
         client.remove_from_album(source_album_id, [raw_id])
-    db.add_processed(raw_id, new_id, album_id, album, lut_id, mode, params, out_name)
+    db.add_processed(raw_id, new_id, album_id, album, s["lut"], mode, s, out_name)
+    db.set_processed_extra(raw_id, recipe, set_id)
     drop_cached(raw_id)  # don't keep a copy of the original once it's done
-    lut_name = os.path.splitext(lut_id.split(":", 1)[1])[0] if lut_id else "no LUT"
-    db.log(f"{mode.capitalize()}: {name} -> {out_name} with '{lut_name}' in album '{album}'")
-    return "done"
+    db.log(f"{mode.capitalize()}: {name} -> {out_name} ({look.summary(s)}) in album '{album}'"
+           + (" · replaced the earlier result" if old else ""))
+    return "done", new_id
+
+
+_last_warn = {"msg": None, "ts": 0.0}
+
+
+def _warn_once(msg, level="warning"):
+    """Log a waiting/blocked message at most once an hour (the album is checked every 5 min)."""
+    if msg != _last_warn["msg"] or time.time() - _last_warn["ts"] > 3600:
+        db.log(msg, level)
+        _last_warn.update(msg=msg, ts=time.time())
+
+
+def favourite_for_auto(count, what="picture(s)"):
+    """The favourite recipe if automatic runs may use it, else None (reason logged)."""
+    fav = recipes.favorite()
+    if not fav:
+        _warn_once(f"{count} {what} waiting in '{config.AUTO_ALBUM}', but no favourite recipe is set. "
+                   "Pick one on the Recipes page.")
+        return None
+    lut_id = fav["settings"]["lut"]
+    if not recipes.lut_exists(lut_id):
+        _warn_once(f"Automatic run stopped: the favourite recipe '{fav['name']}' uses the LUT "
+                   f"'{lut_id.split(':', 1)[-1]}', which is missing. {count} {what} wait in "
+                   f"'{config.AUTO_ALBUM}'. Upload the LUT again or pick another favourite recipe.", "error")
+        return None
+    return fav
 
 
 def auto_pass():
     if not db.get_setting("auto_enabled", True):
         return
-    fav = db.get_setting("favorite_lut")
-    fav_params = processing.clean_params(db.get_setting("favorite_params"))
     album_id = client.ensure_album(config.AUTO_ALBUM)
     assets = [a for a in client.album_assets(album_id) if _is_image(a)]
     done = db.processed_ids()
@@ -269,15 +379,14 @@ def auto_pass():
         client.remove_from_album(album_id, leftovers)
     if not todo:
         return
+    fav = favourite_for_auto(len(todo))
     if not fav:
-        db.log(f"{len(todo)} picture(s) waiting in '{config.AUTO_ALBUM}', "
-               "but no favourite LUT is set. Set one on the Favourite page.", "warning")
         return
-    db.log(f"Auto run: {len(todo)} new picture(s) in '{config.AUTO_ALBUM}'")
+    db.log(f"Auto run: {len(todo)} new picture(s) in '{config.AUTO_ALBUM}' with recipe '{fav['name']}'")
     for a in todo:
         try:
-            # Automatic runs use the whole saved favourite (LUT + sliders).
-            process_asset(a["id"], fav, fav_params, "auto", album_id)
+            # Automatic runs use the whole favourite recipe.
+            process_asset(a["id"], fav["settings"], "auto", album_id, recipe=fav["name"])
         except Exception as e:
             db.log(f"Auto: failed on {a.get('originalFileName', a['id'])}: {e}", "error")
 
@@ -288,10 +397,7 @@ def undo(raw_id):
         raise ValueError("Nothing to undo for this picture")
     try:
         # Only ever delete a picture that LUT Studio uploaded itself.
-        out = client.asset(row["output_id"])
-        if out.get("deviceId") != OUTPUT_DEVICE_ID:
-            raise OutOfScope(f"{row['output_id']} was not uploaded by LUT Studio, not deleting it")
-        client.delete_assets([row["output_id"]])
+        _delete_output(row["output_id"])
     except Exception as e:
         db.log(f"Undo: could not delete output in Immich ({e}); removing the record anyway", "warning")
     db.delete_processed(raw_id)
@@ -315,9 +421,9 @@ def _new_job(kind, total, label):
     return job
 
 
-def submit_manual(asset_ids, lut_id, params):
+def submit_manual(asset_ids, settings, recipe=None):
     job = _new_job("manual", len(asset_ids), f"{len(asset_ids)} picture(s)")
-    _queue.put((job, lambda: _run_manual(job, asset_ids, lut_id, params)))
+    _queue.put((job, lambda: _run_manual(job, asset_ids, settings, recipe)))
     return job
 
 
@@ -327,15 +433,98 @@ def submit_auto():
     return job
 
 
-def _run_manual(job, asset_ids, lut_id, params):
+def _run_manual(job, asset_ids, settings, recipe):
     album_id = client.ensure_album(config.MANUAL_ALBUM)
     for raw_id in asset_ids:
         try:
-            process_asset(raw_id, lut_id, params, "manual", album_id)
+            process_asset(raw_id, settings, "manual", album_id, recipe=recipe)
         except Exception as e:
             job["errors"] += 1
             db.log(f"Manual: failed on {raw_id}: {e}", "error")
         job["done"] += 1
+
+
+# ---------------- Apply to set ----------------
+def submit_set(items, reprocess, label):
+    """items: [{asset_id, name, settings}] (each photo's own complete settings)."""
+    set_id = uuid.uuid4().hex[:10]
+    db.add_set(set_id, label, reprocess, items)
+    _queue_set(set_id, [it["asset_id"] for it in items])
+    return db.get_set(set_id)
+
+
+def _queue_set(set_id, asset_ids):
+    job = _new_job("set", len(asset_ids), f"Set: {len(asset_ids)} picture(s)")
+    job["set_id"] = set_id
+    _queue.put((job, lambda: _run_set(job, set_id, asset_ids)))
+    return job
+
+
+def _run_set(job, set_id, asset_ids):
+    st = db.get_set(set_id)
+    items = {it["asset_id"]: it for it in st["items"]}
+    db.set_status(set_id, "running")
+    album_id = client.ensure_album(config.MANUAL_ALBUM)
+    for aid in asset_ids:
+        it = items.get(aid)
+        if not it:
+            continue
+        db.update_set_item(set_id, aid, "running")
+        try:
+            # One failed photo never stops the others.
+            res, out_id = process_asset(aid, it["settings"], "manual", album_id, reprocess=st["reprocess"],
+                                        recipe=it["settings"].get("_recipe"), set_id=set_id)
+            db.update_set_item(set_id, aid, "done" if res == "done" else "skipped",
+                               None if res == "done" else "Already processed (tick reprocess to replace it)",
+                               out_id)
+        except Exception as e:
+            job["errors"] += 1
+            db.update_set_item(set_id, aid, "failed", str(e)[:300])
+            db.log(f"Set: failed on {it.get('name') or aid}: {e}", "error")
+        job["done"] += 1
+    final = db.get_set(set_id)
+    n_fail = sum(i["status"] == "failed" for i in final["items"])
+    db.set_status(set_id, "finished with errors" if n_fail else "finished")
+    db.log(f"Set {st['label']}: {sum(i['status'] == 'done' for i in final['items'])} done, "
+           f"{n_fail} failed, {sum(i['status'] == 'skipped' for i in final['items'])} skipped")
+
+
+def retry_set(set_id):
+    st = db.get_set(set_id)
+    if not st:
+        raise ValueError("Unknown set")
+    failed = [i["asset_id"] for i in st["items"] if i["status"] == "failed"]
+    if not failed:
+        raise ValueError("Nothing failed in this set")
+    for aid in failed:
+        db.update_set_item(set_id, aid, "queued")
+    db.set_status(set_id, "queued")
+    return _queue_set(set_id, failed)
+
+
+def undo_set(set_id):
+    """Undo every photo of the set that is still processed by this set."""
+    st = db.get_set(set_id)
+    if not st:
+        raise ValueError("Unknown set")
+    n = 0
+    for it in st["items"]:
+        if it["status"] != "done":
+            continue
+        row = db.get_processed(it["asset_id"])
+        if row and row.get("set_id") != set_id:
+            continue  # processed again since (another set or run): leave that result alone
+        if row:
+            try:
+                undo(it["asset_id"])
+                n += 1
+            except Exception as e:
+                db.log(f"Undo set: {it.get('name')}: {e}", "error")
+                continue
+        db.update_set_item(set_id, it["asset_id"], "undone")
+    db.set_status(set_id, "undone")
+    db.log(f"Undo set {st['label']}: {n} picture(s) reverted")
+    return n
 
 
 def jobs():

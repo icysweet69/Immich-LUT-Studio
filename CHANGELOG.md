@@ -2,7 +2,64 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
-## [0.6.0] - 2026-12-17
+## [0.7.0] - 2026-12-17
+
+Includes everything from 0.6.0 (log LUT conversion, LUT strength), which was not installed separately.
+
+### Added
+- **Recipes**: a complete look saved under one name (LUT, strength, exposure, white balance, halation, bloom, grain,
+  vignette, border). Create from the current sliders ("Save as new…"), rename, duplicate, update, delete; "Reset to
+  recipe" and a "● changed" marker. One **favourite recipe** is used by automatic runs with all its settings
+  (videos: LUT, strength, exposure, white balance, grain, vignette). New **Recipes** page (replaces the Favourite page).
+- If the favourite recipe's LUT is missing, automatic runs stop and the log says which recipe and LUT; no other LUT is used.
+- Deleting a LUT that recipes use asks first and names the recipes.
+- Each processed photo stores a copy of its settings (and the recipe name) in the history.
+- **Halation** (strength, size, threshold, red–orange colour) and **bloom** (strength, size), in linear light
+  before the LUT. Sizes relative to the short edge; smooth falloff; glows around highlights, not inside them.
+- **New grain** (replaces the old one): strength, size, softness, colour amount. Midtone-weighted, irregular,
+  slightly soft, sized relative to the short edge. Pattern seeded from the photo (stable across restarts).
+  Old grain values keep their intensity (calibrated: same standard deviation at full size).
+- **100 % view** in the photo editor (full-size crop of the finished result, with "Hold for before").
+- **Film borders**: separate sliders and number fields per side, link all / pairs / each side, % or px (switching
+  keeps the size), colour picker with white / warm cream / black, inner line, rounded corners, final format
+  (free, 1:1, 4:5, 3:2, 9:16; only adds border; turns with the photo or fixed portrait/landscape), presets Thin
+  white, Classic print, Instant photo, Black film edge. Final size in pixels under the preview. EXIF image
+  width/height are set to the new size.
+- **Apply to set**: copy the edited photo's settings to the same day, the manual album or hand-picked photos;
+  choose what to copy (exposure and white balance unticked by default); preview grid with exclude and per-photo
+  exposure/white balance; progress, failures with reasons, Retry failed, **Undo this set**, optional Reprocess
+  (the old result is trashed only after the new one is uploaded). Sets are listed on the History page.
+- Compare grid: LUTs or recipes.
+- API: `/api/recipes` (GET, POST, PUT, DELETE, `/duplicate`, `/favorite`), `/api/sets` (POST, GET, `/retry`,
+  `/undo`), `/api/crop/{id}`; `/api/preview` takes the complete settings as `s` (JSON) and returns
+  `X-Final-Size`, `X-Photo-Size`, `X-Format-Extra`; `/api/process` takes `settings` and `recipe`;
+  `DELETE /api/luts/...` answers 409 with the recipe names unless `force=1`.
+- `tests/test_v070.py` (fake Immich; not part of the Docker image).
+
+### Changed
+- One shared render function for previews, 100 % view, Compare grid, manual, set and automatic runs:
+  develop → halation/bloom → LUT with strength → vignette → grain → border.
+- The preview's grain now uses the photo's own pattern (before 0.7.0 previews used a fixed pattern and final files
+  a pattern that changed after every restart).
+- The photo editor uses tabs on every screen size: Look, Light, Glow, Film, Border.
+- The ★ on the LUTs page is gone; the favourite is a recipe.
+- "Before" in the editor shows the untouched photo on the same border, so both halves line up.
+
+### Unchanged
+- With every new effect off, output pixels are identical to 0.6.0 (and 0.5.0) (tested).
+- No automatic exposure or white balance. Originals are never changed; output is a full-resolution JPEG with all
+  metadata, in the day album. Only photos in the two input albums are touched.
+
+### Upgrading
+- Run `./update.sh` as usual (no new settings). On first start `data/state.db` is copied to
+  `data/state.db.before-schema-3`, then (coming from 0.5.0 also the 0.6.0 step) your favourite LUT and favourite
+  sliders become the favourite recipe "Favourite (<LUT name>)" with the LUT's strength. The result is the same
+  as before, except that a favourite with grain gets the new grain at the same intensity.
+- New data goes into new tables only. 0.5.0 and 0.6.0 still run on the upgraded database (tested), so going back
+  is: put the old files back and run `./update.sh`. The favourite LUT and sliders stay in step with the favourite
+  recipe, so an older version keeps a sensible favourite.
+
+## [0.6.0] - 2026-12-17 (not installed separately; part of 0.7.0)
 
 ### Added
 - **Log LUT conversion.** The upload has a "This LUT expects" choice: Normal photo (sRGB/Rec.709, default, stored unchanged), Cineon film log, ARRI LogC3 (EI800), or Not sure. Cineon/LogC3 LUTs (e.g. Kodak 2383 print emulations) are converted once into a normal 65×65×65 `.cube`: sRGB decode (the exact inverse of LUT Studio's own sRGB encoding; RAWs are developed linear, not with rawpy's BT.709 curve), × 2^EV, Cineon or LogC3 encode, lookup in the original LUT (1D shaper, DOMAIN_MIN/MAX and LUT_*_INPUT_RANGE respected), output stored as is. The source name, input type and EV are written into the new file as comments.
