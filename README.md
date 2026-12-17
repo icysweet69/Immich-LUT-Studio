@@ -3,6 +3,8 @@
 A small self-hosted add-on for [Immich](https://immich.app) that gives your RAW photos a
 warm film / disposable-camera look.
 
+> Unofficial community project, not affiliated with or endorsed by Immich or FUTO.
+
 * **Automatic:** drop pictures into the album **"To Be Processed (Auto)"**. Every few minutes
   LUT Studio develops them with your **favourite recipe** (a complete look: LUT, strength, exposure, colour,
   halation, bloom, grain, vignette and film border) and puts the JPEG into an album named after
@@ -283,6 +285,26 @@ sent anywhere except to your Immich server.
 
 Everything else (sharing, people, faces, admin, server settings, other users, libraries,
 deleting albums, changing pictures) is not needed: leave it unticked.
+
+## License
+
+LUT Studio's own code is released under the MIT License (see `LICENSE`).
+It is an unofficial community project, not affiliated with or endorsed by Immich or FUTO.
+
+### Third-party software and looks
+
+* **Built-in looks** are original: `app/gen_luts.py` computes them when the Docker image is built.
+  No `.cube` files, sample photos or other images from other people are included. Names such as
+  "Kodak 2383" in the docs only describe LUT types you may upload yourself; this project is not
+  affiliated with Kodak or anyone else.
+* **LUTs you upload** stay under their own licences. Many free film LUTs may be used but not
+  redistributed, so don't commit them to a fork.
+* **Libraries** are not part of this repository; they are downloaded when you build the image:
+  FastAPI (MIT), Uvicorn (BSD-3), python-multipart (Apache-2.0), itsdangerous (BSD-3),
+  Requests (Apache-2.0), NumPy (BSD-3), Pillow (MIT-CMU), pillow-heif (BSD-3, its wheels bundle
+  libheif/libde265 under LGPL), rawpy (MIT, bundles LibRaw under LGPL-2.1/CDDL-1.0), and from
+  Debian ffmpeg (LGPL/GPL) and ExifTool (Perl Artistic/GPL). If you publish a built Docker image,
+  those licences apply to the image.
 
 ## Roadmap
 
