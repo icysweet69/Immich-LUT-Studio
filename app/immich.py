@@ -9,7 +9,7 @@ import requests
 from . import config
 
 OUTPUT_DEVICE_ID = "immich-lut-studio"
-UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
+UUID_RE = re.compile(r"[0-9a-fA-F-]{36}")  # always use fullmatch
 
 
 class ImmichError(Exception):

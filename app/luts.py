@@ -71,7 +71,10 @@ def _path_for(lut_id):
     base = config.BUILTIN_LUT_DIR if source == "builtin" else config.USER_LUT_DIR
     if source not in ("builtin", "user") or not name or name != os.path.basename(name):
         raise ValueError("Unknown LUT")
-    return os.path.join(base, name)
+    try:
+        return config.safe_join(base, name)
+    except ValueError:
+        raise ValueError("Unknown LUT")
 
 
 def load(lut_id):
@@ -139,7 +142,7 @@ def with_strength(lut_id, params):
 
 
 def _orig_path(name):
-    return os.path.join(ORIG_DIR, name)
+    return config.safe_join(ORIG_DIR, name)
 
 
 def original_path(lut_id):

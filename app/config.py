@@ -3,6 +3,15 @@ import os
 import secrets
 
 
+def safe_join(base, name):
+    """base/name, refusing anything that would leave base (.., /, NUL)."""
+    base = os.path.normpath(base)
+    path = os.path.normpath(os.path.join(base, name))
+    if "\0" in path or not path.startswith(base + os.sep):
+        raise ValueError("Bad file name")
+    return path
+
+
 def _env(name, default=None):
     value = os.environ.get(name)
     return value if value not in (None, "") else default

@@ -166,7 +166,10 @@ def index():
 
 @app.get("/static/{name}")
 def static(name: str):
-    path = os.path.join(STATIC, os.path.basename(name))
+    try:
+        path = config.safe_join(STATIC, os.path.basename(name))
+    except ValueError:
+        raise HTTPException(404)
     if not os.path.isfile(path):
         raise HTTPException(404)
     return FileResponse(path)
@@ -174,7 +177,7 @@ def static(name: str):
 
 # ---------------- API ----------------
 def _check_id(asset_id):
-    if not UUID_RE.match(asset_id):
+    if not UUID_RE.fullmatch(asset_id):
         raise HTTPException(400, "Bad asset id")
 
 

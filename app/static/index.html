@@ -686,9 +686,9 @@ function dlgMode(first = false) {
   const figs = kind === 'unsure' ? [['before', 'Without the LUT'], ['normal', INPUTS.normal], ['cineon', INPUTS.cineon], ['logc3', INPUTS.logc3]]
     : [['before', 'Before'], [kind, 'After']];
   $('#dlgPrev').className = 'dlg-prev n' + figs.length;
-  $('#dlgPrev').innerHTML = figs.map(([k, t]) => `<figure data-k="${k}"><div class="ph"><img alt="${esc(t)}"><span class="spinner">Rendering…</span></div>
+  $('#dlgPrev').innerHTML = figs.map(([k, t]) => `<figure data-k="${esc(k)}"><div class="ph"><img alt="${esc(t)}"><span class="spinner">Rendering…</span></div>
     <figcaption><span>${esc(t)}${kind === 'unsure' && k !== 'before' && k !== 'normal' ? ` · ${fmtEv(dlg.evs?.[k] ?? 0)}` : ''}</span>
-    ${kind === 'unsure' && k !== 'before' ? `<button class="small" data-pick="${k}">Use this</button>` : ''}</figcaption></figure>`).join('');
+    ${kind === 'unsure' && k !== 'before' ? `<button class="small" data-pick="${esc(k)}">Use this</button>` : ''}</figcaption></figure>`).join('');
   document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
     $('#dlgInput').value = b.dataset.pick; dlg.evTouched = false; dlgMode(); });
   dlgShow(); dlgRender(0, true);

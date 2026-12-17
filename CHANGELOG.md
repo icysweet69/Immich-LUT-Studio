@@ -16,6 +16,12 @@ All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 - `./update.sh` now pulls the image for the version in `VERSION` and only builds locally if there is none
   (or with `./update.sh --build`). Local images are now named `ghcr.io/icysweet69/immich-lut-studio:<version>`.
 
+### Security
+- Hardened file paths flagged by GitHub code scanning (CodeQL): LUT names, LUT originals, the picture cache and
+  static files are now joined through one helper that refuses anything leaving its folder (`..`, `/`, NUL).
+- Asset ids must match the UUID pattern in full (before, a trailing newline was accepted); the cache checks this too.
+- LUT dialog: preview type names are HTML-escaped.
+
 ## [0.7.0] - 2026-12-17
 
 Includes everything from 0.6.0 (log LUT conversion, LUT strength), which was not installed separately.
