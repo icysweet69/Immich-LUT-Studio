@@ -598,3 +598,5 @@ body.editing .editor-actions #setOpen { padding-left: 10px; padding-right: 10px;
 @media (max-width: 900px) { #editor .panel.settings { max-height: none; } }
 body.editing #editor .panel.settings { max-height: none; overflow: visible; }
 body.editing .editor-actions button { padding-left: 12px; padding-right: 12px; white-space: nowrap; }
+.dn-iso { padding: 2px 0 0 2px; font-size: 13px; }
+.dn-iso.dim { opacity: .5; }

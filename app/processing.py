@@ -2,6 +2,7 @@
 
 Pipeline (render):
   RAW -> neutral linear conversion (camera white balance, no auto brightness)
+      -> noise reduction (optional, scaled by the photo's ISO)
       -> exposure / white-balance sliders (linear light)
       -> halation and bloom (linear light)
       -> sRGB -> LUT (with strength) -> vignette -> grain -> border -> JPEG
@@ -331,19 +332,127 @@ def _grain_lattice(fh, fw, g, seed, colour):
     return out
 
 
+# ---------------- noise reduction ----------------
+DN_ISO_LOW, DN_ISO_HIGH = 200, 6400  # "follow ISO": nothing at or below the low ISO, full above the high one
+DN_UNKNOWN_ISO = 0.5                 # ISO missing from the file: half of the chosen strength
+DN_STRIP = 512                       # rows per strip (memory), each with DN_PAD extra rows above/below
+
+
+def read_iso(path):
+    """ISO of a photo from its metadata (exiftool reads ORF and every other RAW), or None."""
+    try:
+        res = subprocess.run(["exiftool", "-q", "-q", "-m", "-n", "-s3", "-ISO", path],
+                             capture_output=True, text=True, timeout=20)
+        iso = float(res.stdout.split()[0])
+        return iso if 25 <= iso <= 1000000 else None
+    except Exception:
+        return None
+
+
+def denoise_amount(dn, iso):
+    """0..1 noise reduction for a photo: the chosen strength, scaled by ISO when "follow ISO" is on
+    (ISO 200 -> 0, 400 -> 0.2, 800 -> 0.4, 1600 -> 0.6, 3200 -> 0.8, 6400 and up -> 1)."""
+    a = dn["strength"] / 100.0
+    if a <= 0 or not dn["iso"]:
+        return a
+    if not iso:
+        return a * DN_UNKNOWN_ISO
+    f = np.log2(max(iso, 1) / DN_ISO_LOW) / np.log2(DN_ISO_HIGH / DN_ISO_LOW)
+    return a * float(min(1.0, max(0.0, f)))
+
+
+def _box(a, r):
+    """Mean over a (2r+1) square around each pixel (edges: smaller windows), any radius, fast."""
+    if r < 1:
+        return a
+    out = a.astype(np.float64)
+    for axis in (0, 1):
+        n = out.shape[axis]
+        c = np.cumsum(out, axis=axis)
+        c = np.concatenate([np.zeros_like(c.take([0], axis=axis)), c], axis=axis)
+        hi = np.minimum(np.arange(n) + r + 1, n)
+        lo = np.maximum(np.arange(n) - r, 0)
+        cnt = (hi - lo).astype(np.float64)
+        shape = [1, 1]
+        shape[axis] = n
+        out = (c.take(hi, axis=axis) - c.take(lo, axis=axis)) / cnt.reshape(shape)
+    return out.astype(np.float32)
+
+
+def _guided(I, p, r, eps):
+    """Guided filter (He et al.): smooths p in (2r+1) windows while keeping the edges of I."""
+    mI, mp = _box(I, r), _box(p, r)
+    cov = _box(I * p, r) - mI * mp
+    var = cov if p is I else _box(I * I, r) - mI * mI
+    a = cov / (np.maximum(var, 0) + eps)
+    b = mp - a * mI
+    return _box(a, r) * I + _box(b, r)
+
+
+def _denoise_block(lin, amt, scale):
+    """Noise reduction on linear RGB, in a square-root space (photon noise becomes even) split into
+    brightness and colour: colour noise (the blotchy kind on small sensors) is smoothed hard,
+    brightness noise gently, so fine detail and texture stay. Each part keeps its own edges.
+    scale = pixels of lin per full-size pixel."""
+    v = np.sqrt(np.maximum(lin, 0.0))
+    y = v @ LUMA
+    h, w = y.shape
+    # colour: wide edge-preserving smoothing, done at half size (colour noise is coarse anyway)
+    cr_r = (3.0 + 7.0 * amt) * scale
+    ce = (0.006 + 0.03 * amt) ** 2
+    small = cr_r > 2 and min(h, w) > 32
+    cs = []
+    for c in (0, 2):
+        ch = v[..., c] - y
+        if small:
+            sw, sh = (w + 1) // 2, (h + 1) // 2
+            lo = _resize_f(ch, (sw, sh), resample=Image.BOX)
+            sm = _guided(lo, lo, int(round(cr_r / 2)), ce)
+            ch = ch + _resize_f(sm - lo, (w, h), resample=Image.BILINEAR)
+        else:
+            ch = _guided(ch, ch, int(round(cr_r)), ce)
+        cs.append(ch)
+    # brightness: small edge-preserving filter, blended in by the amount
+    lr = int(round((1.0 + 1.5 * amt) * scale))
+    if lr >= 1:
+        le = (0.004 + 0.03 * amt) ** 2
+        y = y + (_guided(y, y, lr, le) - y) * min(1.0, 0.35 + 0.6 * amt)
+    r, b = y + cs[0], y + cs[1]
+    g = (y - LUMA[0] * r - LUMA[2] * b) / LUMA[1]
+    out = np.stack([r, g, b], -1)
+    np.maximum(out, 0.0, out=out)
+    return out * out
+
+
+def denoise(lin, amt, scale=1.0):
+    """Noise reduction (amt 0..1) on a linear image, in strips to keep memory low."""
+    if amt <= 0:
+        return lin
+    h = lin.shape[0]
+    pad = int(2 * (3.0 + 7.0 * amt) * scale) + 8
+    out = np.empty_like(lin)
+    for r0 in range(0, h, DN_STRIP):
+        r1 = min(h, r0 + DN_STRIP)
+        a0, a1 = max(0, r0 - pad), min(h, r1 + pad)
+        out[r0:r1] = _denoise_block(lin[a0:a1], amt, scale)[r0 - a0:r0 - a0 + (r1 - r0)]
+    return out
+
+
 def clean_settings(s, lut_id=None):
     from . import look
     return look.clean(s, lut_id)
 
 
-def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, context=None, border=True):
+def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, context=None, border=True,
+           iso=None):
     """Develop a linear image (H, W, 3) into uint8 RGB.
 
     frame   = (height, width) of the full-size photo (default: lin's own size)
     region  = (x0, y0, x1, y1) of the frame that lin shows (default: all of it; a 100 % crop
               passes its box), context = whole-photo linear image for halation/bloom when
               lin is only a crop. border=False leaves the border out (crops).
-    Order: exposure/WB -> halation/bloom -> sRGB -> LUT -> vignette -> grain -> border.
+    iso     = the photo's ISO, for noise reduction that follows ISO (None = unknown).
+    Order: noise reduction -> exposure/WB -> halation/bloom -> sRGB -> LUT -> vignette -> grain -> border.
     """
     s = clean_settings(settings)
     h, w = lin.shape[:2]
@@ -351,6 +460,12 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
     x0, y0, x1, y1 = region or (0, 0, fw, fh)
     wb = wb_gain(s)
     strength = s["strength"] if s["strength"] is not None else 100.0
+
+    dn = denoise_amount(s["denoise"], iso)
+    if dn > 0:
+        lin = denoise(lin, dn, h / max(1.0, y1 - y0))
+        if context is not None:
+            context = denoise(context, dn, context.shape[0] / fh)
 
     glow = glow_layer(lin if context is None else context, wb, s)
     if glow is not None:
