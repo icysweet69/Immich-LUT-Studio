@@ -342,6 +342,11 @@ def jobs():
     return worker.jobs()
 
 
+@app.get("/api/progress")
+def progress():
+    return worker.progress()
+
+
 @app.get("/api/history")
 def history():
     return db.history()
@@ -603,6 +608,24 @@ def lut_delete(lut_id: str, force: bool = False):
     db.log(f"LUT '{lut_id.split(':', 1)[-1]}' deleted"
            + (f"; recipes still naming it: {', '.join(r['name'] for r in users)}" if users else ""))
     return {"ok": True}
+
+
+class LutGroups(BaseModel):
+    groups: list[dict]
+    assign: dict[str, str]
+
+
+@app.get("/api/luts/groups")
+def lut_groups():
+    return luts.get_groups()
+
+
+@app.put("/api/luts/groups")
+def lut_groups_save(body: LutGroups):
+    try:
+        return luts.save_groups(body.groups, body.assign)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/luts/deleted")

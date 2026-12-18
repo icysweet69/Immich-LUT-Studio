@@ -18,6 +18,8 @@ _jobs = OrderedDict()
 _jobs_lock = threading.Lock()
 _queue = queue.Queue()
 _state = {"busy": False, "last_auto_run": None, "next_auto_run": None}
+# The photo being rendered right now (Progress page): job id, item, stage, start time.
+_now = {}
 
 
 # ---------------- helpers ----------------
@@ -323,9 +325,13 @@ def process_asset(raw_id, settings, mode, source_album_id, reprocess=False, reci
         return "skipped", None
     name = asset.get("originalFileName") or f"{raw_id}.jpg"
     s, lut = resolve(settings)
+    if _now.get("item") is not None and _now["item"].get("id") == raw_id:
+        _now["item"]["name"] = name
 
+    _stage("Downloading and developing")
     lin, _ = decode_original(raw_id)
     src = fetch_original(raw_id)
+    _stage("Applying the look")
     rgb8 = processing.render(lin, lut, s, seed=processing.seed_for(raw_id), iso=photo_iso(raw_id))
     del lin
 
@@ -333,6 +339,7 @@ def process_asset(raw_id, settings, mode, source_album_id, reprocess=False, reci
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, out_name)
         size = (rgb8.shape[1], rgb8.shape[0])
+        _stage("Saving the JPEG")
         processing.save_jpeg(rgb8, out)
         del rgb8
         try:
@@ -340,6 +347,7 @@ def process_asset(raw_id, settings, mode, source_album_id, reprocess=False, reci
         except Exception as e:  # keep going, the picture itself is fine
             db.log(f"Metadata copy failed for {name}: {e}", "warning")
         created = asset.get("fileCreatedAt") or datetime.now().isoformat()
+        _stage("Uploading to Immich")
         new_id = client.upload(out, out_name, created)
 
     album = album_name_for(asset)
@@ -386,7 +394,7 @@ def favourite_for_auto(count, what="picture(s)"):
     return fav
 
 
-def auto_pass():
+def auto_pass(job=None):
     if not db.get_setting("auto_enabled", True):
         return
     album_id = client.ensure_album(config.AUTO_ALBUM)
@@ -403,11 +411,15 @@ def auto_pass():
     if not fav:
         return
     db.log(f"Auto run: {len(todo)} new picture(s) in '{config.AUTO_ALBUM}' with recipe '{fav['name']}'")
-    for a in todo:
+    job = job if job is not None else _new_job("auto", 0, "Auto album check")
+    _track(job, [(a["id"], a.get("originalFileName")) for a in todo])
+    job["label"] = f"Auto: {len(todo)} picture(s) · {fav['name']}"
+    for i, a in enumerate(todo):
         try:
             # Automatic runs use the whole favourite recipe.
-            process_asset(a["id"], fav["settings"], "auto", album_id, recipe=fav["name"])
+            _run_item(job, i, lambda: process_asset(a["id"], fav["settings"], "auto", album_id, recipe=fav["name"]))
         except Exception as e:
+            job["errors"] += 1
             db.log(f"Auto: failed on {a.get('originalFileName', a['id'])}: {e}", "error")
 
 
@@ -441,27 +453,60 @@ def _new_job(kind, total, label):
     return job
 
 
+def _stage(text):
+    if _now:
+        _now["stage"] = text
+
+
+def _track(job, ids_names):
+    """Give a job its list of photos, so the Progress page can show the queue."""
+    job["items"] = [{"id": i, "name": n, "status": "waiting", "secs": None, "error": None} for i, n in ids_names]
+    job["total"] = len(job["items"])
+
+
+def _run_item(job, idx, fn):
+    """Run one photo of a job, keeping its status, time and the current stage up to date.
+    Returns fn's result; a failure is recorded on the item and raised again."""
+    it = job["items"][idx]
+    it["status"] = "running"
+    t0 = time.time()
+    _now.clear()
+    _now.update(job=job["id"], item=it, stage="Starting", started=t0)
+    try:
+        res = fn()
+        it["status"] = res[0] if isinstance(res, tuple) and res[0] == "skipped" else "done"
+        return res
+    except Exception as e:
+        it["status"] = "failed"
+        it["error"] = str(e)[:300]
+        raise
+    finally:
+        it["secs"] = round(time.time() - t0, 1)
+        job["done"] = idx + 1
+        _now.clear()
+
+
 def submit_manual(asset_ids, settings, recipe=None):
-    job = _new_job("manual", len(asset_ids), f"{len(asset_ids)} picture(s)")
+    job = _new_job("manual", len(asset_ids), f"Manual: {len(asset_ids)} picture(s)")
+    _track(job, [(i, None) for i in asset_ids])
     _queue.put((job, lambda: _run_manual(job, asset_ids, settings, recipe)))
     return job
 
 
 def submit_auto():
     job = _new_job("auto", 0, "Auto album check")
-    _queue.put((job, auto_pass))
+    _queue.put((job, lambda: auto_pass(job)))
     return job
 
 
 def _run_manual(job, asset_ids, settings, recipe):
     album_id = client.ensure_album(config.MANUAL_ALBUM)
-    for raw_id in asset_ids:
+    for i, raw_id in enumerate(asset_ids):
         try:
-            process_asset(raw_id, settings, "manual", album_id, recipe=recipe)
+            _run_item(job, i, lambda: process_asset(raw_id, settings, "manual", album_id, recipe=recipe))
         except Exception as e:
             job["errors"] += 1
-            db.log(f"Manual: failed on {raw_id}: {e}", "error")
-        job["done"] += 1
+            db.log(f"Manual: failed on {job['items'][i]['name'] or raw_id}: {e}", "error")
 
 
 # ---------------- Apply to set ----------------
@@ -476,6 +521,8 @@ def submit_set(items, reprocess, label):
 def _queue_set(set_id, asset_ids):
     job = _new_job("set", len(asset_ids), f"Set: {len(asset_ids)} picture(s)")
     job["set_id"] = set_id
+    names = {it["asset_id"]: it.get("name") for it in db.get_set(set_id)["items"]}
+    _track(job, [(i, names.get(i)) for i in asset_ids])
     _queue.put((job, lambda: _run_set(job, set_id, asset_ids)))
     return job
 
@@ -485,15 +532,18 @@ def _run_set(job, set_id, asset_ids):
     items = {it["asset_id"]: it for it in st["items"]}
     db.set_status(set_id, "running")
     album_id = client.ensure_album(config.MANUAL_ALBUM)
-    for aid in asset_ids:
+    for n, aid in enumerate(asset_ids):
         it = items.get(aid)
         if not it:
+            job["items"][n]["status"] = "skipped"
+            job["done"] = n + 1
             continue
         db.update_set_item(set_id, aid, "running")
         try:
             # One failed photo never stops the others.
-            res, out_id = process_asset(aid, it["settings"], "manual", album_id, reprocess=st["reprocess"],
-                                        recipe=it["settings"].get("_recipe"), set_id=set_id)
+            res, out_id = _run_item(job, n, lambda: process_asset(
+                aid, it["settings"], "manual", album_id, reprocess=st["reprocess"],
+                recipe=it["settings"].get("_recipe"), set_id=set_id))
             db.update_set_item(set_id, aid, "done" if res == "done" else "skipped",
                                None if res == "done" else "Already processed (tick reprocess to replace it)",
                                out_id)
@@ -501,7 +551,6 @@ def _run_set(job, set_id, asset_ids):
             job["errors"] += 1
             db.update_set_item(set_id, aid, "failed", str(e)[:300])
             db.log(f"Set: failed on {it.get('name') or aid}: {e}", "error")
-        job["done"] += 1
     final = db.get_set(set_id)
     n_fail = sum(i["status"] == "failed" for i in final["items"])
     db.set_status(set_id, "finished with errors" if n_fail else "finished")
@@ -554,6 +603,38 @@ def jobs():
 
 def state():
     return dict(_state, queue=_queue.qsize())
+
+
+def progress():
+    """What the worker is doing: the running job (with its photos), jobs waiting behind it,
+    the last finished jobs, the photo being rendered and the average time per photo."""
+    with _jobs_lock:
+        all_jobs = list(_jobs.values())
+    def brief(j):
+        return {k: j.get(k) for k in ("id", "kind", "label", "status", "done", "total", "errors", "created",
+                                     "progress", "set_id")}
+    running = [j for j in all_jobs if j["status"] == "running"]
+    times = [it["secs"] for j in reversed(all_jobs) for it in j.get("items", [])
+             if it["status"] == "done" and it["secs"]][:20]
+    cur, now = None, dict(_now)  # copy: the worker thread changes it
+    it = now.get("item")
+    if it is not None:
+        cur = {"job": now.get("job"), "id": it["id"], "name": it.get("name"), "stage": now.get("stage"),
+               "secs": round(time.time() - now.get("started", time.time()), 1)}
+    finished = [j for j in reversed(all_jobs) if j["status"] not in ("running", "queued")
+                and (j.get("total") or j["kind"] not in ("auto", "video"))]
+    return {
+        "running": [dict(brief(j), items=j.get("items", [])) for j in running],
+        "queued": [brief(j) for j in all_jobs if j["status"] == "queued"],
+        "recent": [dict(brief(j), items=j.get("items", [])) for j in finished[:5]],
+        "current": cur,
+        "avg_secs": round(sum(times) / len(times), 1) if times else None,
+        "busy": _state["busy"],
+        "auto_enabled": db.get_setting("auto_enabled", True),
+        "auto_album": config.AUTO_ALBUM,
+        "next_auto_run": _state["next_auto_run"],
+        "now": time.time(),
+    }
 
 
 def _worker_loop():

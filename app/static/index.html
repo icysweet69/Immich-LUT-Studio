@@ -26,12 +26,14 @@
     <button data-tab="compare"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></g></svg><span>Compare</span></button>
     <button data-tab="luts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.4-2.2-.6-1.2.2-2.8 1.8-2.8H18a3 3 0 0 0 3-3 9 9 0 0 0-9-10z M7.5 11.5h.01 M10 7.5h.01 M15 7.5h.01"/></g></svg><span>LUTs</span></button>
     <div class="nav-group">Log</div>
+    <button data-tab="progress"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16 M4 18V6 M8 14l3-4 3 2 5-6"/></g></svg><span>Progress</span></button>
     <button data-tab="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5 M4 4v4.5h4.5 M12 8v4l3 2"/></g></svg><span>History</span></button>
     <button data-tab="activity"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></g></svg><span>Activity</span></button>
     <button type="button" class="nav-more" id="navMore" aria-haspopup="true" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></g></svg><span>More</span></button>
   </nav>
   <div class="more-sheet" id="moreSheet" hidden>
     <button type="button" data-go="compare"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></g></svg>Compare</button>
+    <button type="button" data-go="progress"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16 M4 18V6 M8 14l3-4 3 2 5-6"/></g></svg>Progress</button>
     <button type="button" data-go="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5 M4 4v4.5h4.5 M12 8v4l3 2"/></g></svg>History</button>
     <button type="button" data-go="activity"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></g></svg>Activity</button>
   </div>
@@ -115,9 +117,10 @@
             <button type="button" class="ghost small" id="recipeReset" title="Put every setting back to the saved recipe">Reset to recipe</button>
             <button type="button" class="ghost small" id="recipeUpdate" title="Save the current settings into this recipe">Update recipe</button>
             <button type="button" class="ghost small" id="recipeNew" title="Save the current settings as a new recipe">Save as new…</button>
-            <button type="button" class="fav-toggle" id="recipeFav" title="Make this recipe the favourite (automatic album, editor start)"><span class="star-ico">★</span> <span id="recipeFavTxt">Favourite</span></button>
+            <button type="button" class="fav-toggle" id="recipeFav" title="Use this recipe for automatic runs (and as the editor start)"><span class="star-ico">★</span> <span id="recipeFavTxt">Auto recipe</span></button>
           </div>
           <div class="group-head"><span class="field-label">LUT</span></div>
+          <div class="look-grps" id="lookGroups" role="group" aria-label="LUT group" hidden></div>
           <div class="looks" id="lookList" role="radiogroup" aria-label="LUT"></div>
           <div class="slider strength" id="strengthWrap">
             <div class="s-head"><label for="s_strength">Strength</label>
@@ -236,11 +239,12 @@
   <section id="recipes">
     <div class="sec-head">
       <div>
-        <div class="eyebrow">Complete looks · ★ = automatic album and editor start</div>
+        <div class="eyebrow">Save as many as you like · one ★ is used for automatic runs</div>
         <h2>Recipes</h2>
         <p class="muted small">A recipe keeps LUT, strength, exposure, white balance, noise reduction, halation, bloom, grain, vignette and border.
-          Create one from the editor (Look tab, "Save as new…"). The ★ recipe is used for everything in <b id="autoNameF"></b>.</p>
+          Keep as many recipes as you want and pick any of them in the editor. The ★ auto recipe is used for everything in <b id="autoNameF"></b> and is where the editor starts.</p>
       </div>
+      <div class="actions"><button type="button" id="recNew">+ New recipe</button></div>
     </div>
     <p class="muted small" id="recPrevNote"></p>
     <div class="rec-grid" id="recGrid"></div>
@@ -251,7 +255,8 @@
     <div class="sec-head">
       <div>
         <h2>Compare looks</h2>
-        <p class="muted small" id="cmpNote">Pick a photo, then tap the looks below. Hold the big picture to see the original.</p>
+        <p class="muted small" id="cmpNote">Pick a photo, then tap the looks below. Hold the big picture to see the original.
+          LUTs are shown plain, without the editor's settings.</p>
       </div>
       <div class="actions"><div class="seg" id="cmpMode" role="group" aria-label="Compare">
         <button type="button" data-cmp="luts" class="on">LUTs</button><button type="button" data-cmp="recipes">Recipes</button></div></div>
@@ -263,7 +268,7 @@
         <span class="cmp-tag cmp-name" id="cmpName"></span>
         <span class="cmp-tag cmp-hold" id="cmpHold">Hold for original</span>
         <span class="spinner" id="cmpSpin">Rendering…</span>
-        <div class="cmp-btns"><button type="button" class="small ghost" id="cmpFav" hidden>★ Make favourite</button>
+        <div class="cmp-btns"><button type="button" class="small ghost" id="cmpFav" hidden>★ Use for auto</button>
           <button type="button" class="small" id="cmpOpen">Open in editor</button></div>
       </div>
       <div class="cmp-strip" id="cmpStrip" role="radiogroup" aria-label="Look"></div>
@@ -276,7 +281,7 @@
     <div class="sec-head">
       <div>
         <h2>Looks (LUTs)</h2>
-        <p class="muted small">LUTs are the colour part of a look. Recipes (with the ★ favourite for the automatic album) are on the Recipes page.</p>
+        <p class="muted small">LUTs are the colour part of a look. Sort them into your own groups below. Recipes (with the ★ auto recipe for the automatic album) are on the Recipes page.</p>
       </div>
     </div>
     <div class="panel lut-upload">
@@ -300,9 +305,11 @@
         into a normal LUT; the original file is kept so you can change this later.</p>
       <p class="small" id="lutMsg"></p>
     </div>
-    <div class="table-wrap">
-      <table><thead><tr><th>Name</th><th>Source</th><th>Strength</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+    <div class="lg-bar">
+      <button type="button" class="small" id="lutNewGroup">+ New group</button>
+      <span class="muted small">Drag a LUT by its handle onto a group, or pick the group in its menu.</span>
     </div>
+    <div id="lutGroups"></div>
     <div class="lut-removed" id="lutRemoved" hidden>
       <span class="muted small">Deleted built-in LUTs:</span>
       <span class="lut-removed-list" id="lutRemovedList"></span>
@@ -355,6 +362,21 @@
       <table><thead><tr><th>Output</th><th>Album</th><th>Look</th><th>Mode</th><th>When</th><th></th></tr></thead>
         <tbody id="histTable"></tbody></table>
     </div>
+  </section>
+
+  <!-- PROGRESS -->
+  <section id="progress">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">Live · updates by itself</div>
+        <h2>Progress</h2>
+        <p class="muted small">What LUT Studio is working on: the photo being rendered now, what is still waiting and what just finished.</p>
+      </div>
+      <div class="actions"><button class="ghost" id="progRunAuto">Check auto album now</button></div>
+    </div>
+    <div id="progNow"></div>
+    <div id="progQueue"></div>
+    <div id="progRecent"></div>
   </section>
 
   <!-- ACTIVITY -->
@@ -555,14 +577,14 @@ function paintRange(el) {
 }
 
 // ---------- tabs ----------
-const MORE_TABS = ['compare', 'history', 'activity'];  // behind "More" in the phone bottom bar
+const MORE_TABS = ['compare', 'progress', 'history', 'activity'];  // behind "More" in the phone bottom bar
 document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button[data-tab]').forEach(x => x.classList.toggle('active', x === b));
   $('#navMore').classList.toggle('active', MORE_TABS.includes(b.dataset.tab));
   showMore(false);
   if (b.dataset.tab !== 'manual' && $('#editor').style.display !== 'none') closeEditor();
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
-  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, recipes: openRecipesPage, compare: openCompare})[b.dataset.tab]?.();
+  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, recipes: openRecipesPage, compare: openCompare, progress: loadProgress})[b.dataset.tab]?.();
 });
 function showMore(on) {
   $('#moreSheet').hidden = !on; $('#navMore').setAttribute('aria-expanded', on);
@@ -599,10 +621,11 @@ async function loadStatus() {
   $('#autoToggle').checked = s.auto_enabled;
   $('#autoNameF').textContent = s.auto_album;
   const html = `<span class="dot ${s.immich_ok ? 'ok' : 'down'}"></span><span class="txt">`
-    + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy || s.video_busy ? ' · working…' : '') + '</span>';
+    + (s.immich_ok ? 'Immich connected' : 'Immich unreachable') + (s.busy || s.video_busy ? ' · <a href="#" class="working" data-goprog title="Open the Progress page">working…</a>' : '') + '</span>';
   $('#statusline').innerHTML = html;
   $('#statusline').title = s.immich_ok ? 'Immich connected' : 'Immich unreachable';
   $('#immichState').innerHTML = html;
+  document.querySelectorAll('[data-goprog]').forEach(a => a.onclick = e => { e.preventDefault(); goTab('progress'); });
   const f = state.favRecipe;
   $('#favLine').textContent = `Favourite recipe (used automatically): ${f ? f.name + ' · ' + f.summary : 'none'} · checks every ${Math.round(s.poll_seconds/60)} min`;
   return s;
@@ -656,20 +679,14 @@ async function setFavRecipe(id) {
     toast('Note: the favourite is the saved recipe, not your unsaved changes. Use "Update recipe" to save them.');
   await post(`/api/recipes/${id}/favorite`);
   await loadRecipes(); refreshEditor(); syncVideoDefaults(); loadStatus();
-  toast(`"${recipeOf(id).name}" is now the favourite (automatic album).`);
+  toast(`"${recipeOf(id).name}" is now the auto recipe: automatic runs use it.`);
 }
 
 // ---------- LUTs ----------
 async function loadLuts() {
-  state.luts = await api('/api/luts');
+  [state.luts, state.groups] = await Promise.all([api('/api/luts'), api('/api/luts/groups').catch(() => ({groups: [], assign: {}}))]);
   renderLooks();
-  $('#lutTable').innerHTML = state.luts.map(l => `<tr>
-    <td class="name">${esc(l.name)}${badge(l)}</td><td><span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span></td>
-    <td class="str">${Math.round(l.strength ?? 100)} %</td>
-    <td class="act"><button class="ghost small" data-set="${esc(l.id)}">${l.convertible ? 'Change input type' : 'Strength'}</button>
-      <button class="danger small" data-del="${esc(l.id)}">Delete</button></td></tr>`).join('');
-  document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => openLutDlg(b.dataset.set));
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteLut(b, b.dataset.del));
+  renderLutGroups();
   // deleted built-in LUTs can come back
   let gone = [];
   try { gone = await api('/api/luts/deleted'); } catch (e) {}
@@ -698,9 +715,89 @@ async function deleteLut(btn, id) {
   toast(`Deleted ${lutName(id)}.`);
   await loadLuts(); await loadRecipes(); refreshEditor();
 }
+// ---------- LUT groups: own groups, LUTs dragged into them (or moved with the menu) ----------
+const groupOf = id => { const g = state.groups?.assign?.[id]; return state.groups?.groups.some(x => x.id === g) ? g : ''; };
+// Every LUT, group by group in the user's order, LUTs without a group last.
+function lutsInOrder() {
+  const order = ['', ...(state.groups?.groups || []).map(g => g.id)], rank = id => { const i = order.indexOf(groupOf(id)); return i === 0 ? 1e6 : i; };
+  return [...state.luts].sort((a, b) => rank(a.id) - rank(b.id));
+}
+async function saveGroups(groups, assign, msg) {
+  try { state.groups = await api('/api/luts/groups', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({groups, assign})}); }
+  catch (e) { toast(e.message, true); return; }
+  renderLooks(); renderLutGroups(); if (msg) toast(msg);
+}
+const G = () => clone(state.groups || {groups: [], assign: {}});
+function moveLut(lid, gid) {
+  if (groupOf(lid) === gid) return;
+  const g = G(); if (gid) g.assign[lid] = gid; else delete g.assign[lid];
+  saveGroups(g.groups, g.assign, `${lutName(lid)} → ${gid ? g.groups.find(x => x.id === gid).name : 'no group'}`);
+}
+$('#lutNewGroup').onclick = () => {
+  const name = prompt('Name of the new group', 'My looks'); if (!name || !name.trim()) return;
+  const g = G(); g.groups.push({id: Math.random().toString(36).slice(2, 10), name: name.trim()});
+  saveGroups(g.groups, g.assign, `Group "${name.trim()}" created. Drag LUTs into it.`);
+};
+function lutRow(l) {
+  const groups = state.groups?.groups || [];
+  return `<div class="lrow" draggable="true" data-lid="${esc(l.id)}">
+    <span class="lr-h" title="Drag to another group" aria-hidden="true">⠿</span>
+    <span class="lr-name">${esc(l.name)}${badge(l)}</span>
+    <span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span>
+    <span class="lr-str muted small">${Math.round(l.strength ?? 100)} %</span>
+    <span class="lr-act">${groups.length ? `<select class="small" data-lmove="${esc(l.id)}" aria-label="Group of ${esc(l.name)}">
+        <option value="">No group</option>${groups.map(g => `<option value="${esc(g.id)}" ${groupOf(l.id) === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}
+      <button class="ghost small" data-set="${esc(l.id)}">${l.convertible ? 'Change input type' : 'Strength'}</button>
+      <button class="danger small" data-del="${esc(l.id)}">Delete</button></span></div>`;
+}
+function renderLutGroups() {
+  const groups = state.groups?.groups || [];
+  const sec = (g, i) => { const list = state.luts.filter(l => groupOf(l.id) === (g ? g.id : ''));
+    if (!g && !list.length && groups.length) return '';
+    return `<div class="panel lgroup" data-gid="${g ? esc(g.id) : ''}">
+      <div class="lg-head"><b>${g ? esc(g.name) : groups.length ? 'Not in a group' : 'All LUTs'}</b><span class="muted small">${list.length} LUT${list.length === 1 ? '' : 's'}</span>
+        ${g ? `<span class="lg-btns"><button class="ghost small" data-gup="${i}" ${i ? '' : 'disabled'} title="Move group up" aria-label="Move group up">↑</button>
+          <button class="ghost small" data-gdown="${i}" ${i < groups.length - 1 ? '' : 'disabled'} title="Move group down" aria-label="Move group down">↓</button>
+          <button class="ghost small" data-gren="${esc(g.id)}">Rename</button><button class="ghost small" data-gdel="${esc(g.id)}">Remove group</button></span>` : ''}</div>
+      <div class="lg-list">${list.map(lutRow).join('') || '<p class="muted small lg-empty">Drop LUTs here.</p>'}</div></div>`; };
+  $('#lutGroups').innerHTML = groups.map(sec).join('') + sec(null);
+  document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => openLutDlg(b.dataset.set));
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteLut(b, b.dataset.del));
+  document.querySelectorAll('[data-lmove]').forEach(sl => sl.onchange = () => moveLut(sl.dataset.lmove, sl.value));
+  const swap = (i, j) => { const g = G(); [g.groups[i], g.groups[j]] = [g.groups[j], g.groups[i]]; saveGroups(g.groups, g.assign); };
+  document.querySelectorAll('[data-gup]').forEach(b => b.onclick = () => swap(+b.dataset.gup, +b.dataset.gup - 1));
+  document.querySelectorAll('[data-gdown]').forEach(b => b.onclick = () => swap(+b.dataset.gdown, +b.dataset.gdown + 1));
+  document.querySelectorAll('[data-gren]').forEach(b => b.onclick = () => {
+    const g = G(), x = g.groups.find(y => y.id === b.dataset.gren), name = prompt('New name', x.name); if (!name || !name.trim()) return;
+    x.name = name.trim(); saveGroups(g.groups, g.assign); });
+  document.querySelectorAll('[data-gdel]').forEach(b => b.onclick = () => {
+    const g = G(), x = g.groups.find(y => y.id === b.dataset.gdel);
+    if (!confirm(`Remove the group "${x.name}"? Its LUTs are kept and move to "Not in a group".`)) return;
+    g.groups = g.groups.filter(y => y !== x); for (const k in g.assign) if (g.assign[k] === x.id) delete g.assign[k];
+    saveGroups(g.groups, g.assign, `Group "${x.name}" removed.`); });
+  // drag and drop (mouse; touch browsers that support it, otherwise the menu)
+  document.querySelectorAll('.lrow').forEach(r => {
+    r.ondragstart = e => { e.dataTransfer.setData('text/plain', r.dataset.lid); e.dataTransfer.effectAllowed = 'move'; r.classList.add('dragging'); document.body.classList.add('lut-drag'); };
+    r.ondragend = () => { r.classList.remove('dragging'); document.body.classList.remove('lut-drag'); document.querySelectorAll('.lgroup.over').forEach(x => x.classList.remove('over')); };
+  });
+  document.querySelectorAll('.lgroup').forEach(g => {
+    g.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; g.classList.add('over'); };
+    g.ondragleave = e => { if (!g.contains(e.relatedTarget)) g.classList.remove('over'); };
+    g.ondrop = e => { e.preventDefault(); g.classList.remove('over'); const lid = e.dataTransfer.getData('text/plain');
+      if (state.luts.some(l => l.id === lid)) moveLut(lid, g.dataset.gid); };
+  });
+}
 function renderLooks() {
   const cur = state.s.lut || '';
-  const items = [{id: '', name: 'No LUT', source: 'none'}, ...state.luts];
+  const groups = state.groups?.groups || [];
+  if (state.lookGroup && state.lookGroup !== '-' && !groups.some(g => g.id === state.lookGroup)) state.lookGroup = '';
+  const lg = state.lookGroup || '';
+  $('#lookGroups').hidden = !groups.length;
+  $('#lookGroups').innerHTML = groups.length ? [['', 'All'], ...groups.map(g => [g.id, g.name]), ['-', 'No group']]
+    .map(([id, n]) => `<button type="button" class="chip ${lg === id ? 'on' : ''}" aria-pressed="${lg === id}" data-lgrp="${esc(id)}">${esc(n)}</button>`).join('') : '';
+  document.querySelectorAll('[data-lgrp]').forEach(b => b.onclick = () => { state.lookGroup = b.dataset.lgrp; renderLooks(); });
+  const shown = lutsInOrder().filter(l => !lg || groupOf(l.id) === (lg === '-' ? '' : lg) || l.id === cur);
+  const items = [{id: '', name: 'No LUT', source: 'none'}, ...shown];
   const missing = cur && !state.luts.some(l => l.id === cur) ? [{id: cur, name: lutName(cur) + ' (missing)', source: 'missing'}] : [];
   $('#lookList').innerHTML = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
       class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''} ${l.source === 'missing' ? 'missing' : ''}" data-look="${esc(l.id)}">
@@ -956,7 +1053,7 @@ function refreshEditor() {
   $('#modMark').hidden = !mod;
   $('#recipeReset').disabled = !mod; $('#recipeUpdate').disabled = !mod;
   $('#recipeFav').disabled = !r || r.favorite; $('#recipeFav').classList.toggle('on', !!r?.favorite);
-  $('#recipeFavTxt').textContent = r?.favorite ? 'Favourite' : 'Make favourite';
+  $('#recipeFavTxt').textContent = r?.favorite ? 'Auto recipe' : 'Use for auto';
   markTabs();
 }
 function afterChange(delay) { refreshEditor(); schedulePreview(delay); }
@@ -1356,8 +1453,9 @@ $('#processSelected').onclick = e => startProcess(e.currentTarget, [...state.sel
 // ---------- compare looks: one big photo, a strip of every look below ----------
 const cmp = {mode: 'luts', photo: null, look: null, seq: 0, beforeUrl: null};
 function cmpLooks() {
+  // LUTs plain (only the LUT at its own strength), never the editor's sliders
   const looks = cmp.mode === 'luts'
-    ? state.luts.map(l => ({id: l.id, name: l.name, fav: l.id === state.favorite, s: {...state.s, lut: l.id, strength: lutStrength(l.id)}}))
+    ? lutsInOrder().map(l => ({id: l.id, name: l.name, fav: l.id === state.favorite, s: {lut: l.id, strength: lutStrength(l.id)}}))
     : state.recipes.map(r => ({id: r.id, name: r.name, fav: !!r.favorite, missing: r.lut_missing, s: r.settings, recipe: r}));
   return [{id: '', name: 'Original', before: true}, ...looks];
 }
@@ -1493,6 +1591,69 @@ $('#autoToggle').onchange = e => post('/api/auto/toggle', {enabled: e.target.che
   .catch(err => toast(err.message, true)).then(loadActivity);
 $('#runAuto').onclick = e => busy(e.currentTarget, async () => { await post('/api/auto/run'); toast('Checking the auto album now.'); await loadActivity(); });
 setInterval(() => { if ($('#activity').classList.contains('active')) loadActivity(); else loadStatus(); }, 6000);
+
+// ---------- progress: the photo being rendered now, the queue and what just finished ----------
+const prog = {sig: '', rsig: ''};
+const durShort = sec => sec == null ? '' : sec < 60 ? Math.round(sec) + ' s' : mmss(sec);
+const PSTAT = {waiting: 'waiting', running: 'now', done: 'done', failed: 'failed', skipped: 'skipped'};
+function progItems(items, cur) {
+  return items.map((it, i) => {
+    const run = it.status === 'running', pill = {done: 'good', failed: 'bad', running: 'run'}[it.status] || '';
+    const thumb = it.status === 'waiting' || run ? `<img class="pq-th" loading="lazy" src="/api/thumb/${esc(it.id)}" alt="">` : `<span class="pq-th pq-ic ${esc(it.status)}" aria-hidden="true">${it.status === 'done' ? '✓' : it.status === 'failed' ? '!' : '–'}</span>`;
+    return `<li class="pq ${esc(it.status)}">${thumb}<span class="pq-n">${i + 1}.</span>
+      <span class="pq-name">${esc(it.name || 'Photo ' + (i + 1))}${it.error ? `<span class="err small">${esc(it.error)}</span>` : ''}</span>
+      <span class="pq-r">${it.secs != null && !run ? `<span class="muted small">${durShort(it.secs)}</span>` : ''}
+        <span class="pill ${pill}">${run && cur ? esc(cur.stage || 'now') : PSTAT[it.status] || esc(it.status)}</span></span></li>`;
+  }).join('');
+}
+async function loadProgress() {
+  let p;
+  try { p = await api('/api/progress'); } catch (e) { $('#progNow').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const cur = p.current, job = p.running.find(j => cur && j.id === cur.job) || p.running.find(j => j.items?.length) || p.running[0];
+  // Now
+  if (job) {
+    const total = job.total || job.items?.length || 0, done = job.done || 0;
+    const left = p.avg_secs && total ? Math.max(0, (total - done) * p.avg_secs - (cur ? cur.secs : 0)) : null;
+    const idx = cur ? job.items.findIndex(it => it.id === cur.id) : -1;
+    $('#progNow').innerHTML = `<div class="panel prog-now">
+      ${cur ? `<img class="pn-th" src="/api/thumb/${esc(cur.id)}" alt="">` : '<span class="pn-th"></span>'}
+      <div class="pn-body">
+        <div class="eyebrow">${esc(job.label)}</div>
+        <h3>${cur ? `Photo ${idx + 1} of ${total}: ${esc(cur.name || '…')}` : esc(job.kind === 'video' ? 'Rendering video' : 'Getting ready…')}</h3>
+        <p class="muted small">${cur ? `${esc(cur.stage || '')} · ${durShort(cur.secs)} so far` : ''}${left != null ? ` · about ${durShort(left)} left` : ''}${job.errors ? ` · <span class="err">${job.errors} failed</span>` : ''}</p>
+        <div class="pn-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${jobPct(job)}%"></i></div>
+        <p class="small pn-count"><b>${done}</b> of ${total} done${p.queued.length ? ` · ${p.queued.length} more job${p.queued.length > 1 ? 's' : ''} waiting` : ''}</p>
+      </div></div>`;
+  } else {
+    const next = p.next_auto_run ? Math.max(0, p.next_auto_run - p.now) : null;
+    $('#progNow').innerHTML = `<div class="empty prog-idle"><b>Nothing to do right now</b>${p.auto_enabled
+      ? `LUT Studio checks "${esc(p.auto_album)}" by itself${next != null ? `; next check in ${mmss(next)}` : ''}. Put photos there in Immich and they show up here while they are processed.`
+      : `Automatic processing is paused (switch it on under Activity). Manual runs and sets show up here too.`}</div>`;
+  }
+  document.querySelectorAll('#progNow img').forEach(i => i.onerror = () => i.style.visibility = 'hidden');
+  // Queue of the running job, plus jobs waiting behind it (only rebuilt when something changed)
+  const sig = JSON.stringify([job?.id, job?.items?.map(i => [i.status, i.name]), cur?.stage, p.queued.map(q => q.id)]);
+  if (sig !== prog.sig) {
+    prog.sig = sig;
+    $('#progQueue').innerHTML = (job?.items?.length ? `<h3>This run</h3><ol class="pq-list">${progItems(job.items, cur)}</ol>` : '')
+      + (p.queued.length ? `<h3>Waiting</h3><div class="jobs">${p.queued.map(q => `<div class="job"><span class="t">${esc(q.created.slice(11, 16))}</span>
+          <span>${esc(q.label)}</span><span class="pill">queued</span></div>`).join('')}</div>` : '');
+    document.querySelectorAll('#progQueue img').forEach(i => i.onerror = () => i.style.visibility = 'hidden');
+  }
+  const rsig = JSON.stringify(p.recent.map(j => [j.id, j.status, j.done]));
+  if (rsig !== prog.rsig) {
+    prog.rsig = rsig;
+    $('#progRecent').innerHTML = p.recent.length ? '<h3>Just finished</h3>' + p.recent.map(j => {
+      const n = k => (j.items || []).filter(i => i.status === k).length;
+      return `<details class="panel prog-done"><summary><span class="t muted small">${esc(j.created.slice(11, 16))}</span>
+        <span>${esc(j.label)} <span class="muted small">· ${j.items?.length ? `${n('done')} done${n('failed') ? `, ${n('failed')} failed` : ''}${n('skipped') ? `, ${n('skipped')} skipped` : ''}` : esc(j.status)}</span></span>
+        <span class="pill ${jobPill(j.status)}">${esc(j.status)}</span></summary>
+        ${j.items?.length ? `<ol class="pq-list">${progItems(j.items)}</ol>` : ''}</details>`;
+    }).join('') : '';
+  }
+}
+setInterval(() => { if ($('#progress').classList.contains('active')) loadProgress(); }, 2000);
+$('#progRunAuto').onclick = e => busy(e.currentTarget, async () => { await post('/api/auto/run'); toast('Checking the auto album now.'); await loadProgress(); });
 
 // ---------- video ----------
 const vs = {list: [], sel: new Set(), cur: null, info: null, t: 0, seq: 0, beforeUrl: null,
@@ -1711,14 +1872,16 @@ async function openRecipesPage() {
   $('#recGrid').innerHTML = state.recipes.length ? state.recipes.map(r => `<div class="panel rec ${r.favorite ? 'fav' : ''}">
       <div class="rec-ph">${a ? `<img loading="lazy" src="${previewUrl(a.id, 520, r.settings)}" alt="">` : ''}</div>
       <div class="rec-body"><div class="rec-title"><button class="star ${r.favorite ? 'on' : ''}" data-rfav="${esc(r.id)}"
-        title="${r.favorite ? 'The favourite recipe' : 'Make this the favourite recipe'}">★</button><b>${esc(r.name)}</b></div>
+        title="${r.favorite ? 'The auto recipe' : 'Use this recipe for automatic runs'}">★</button><b>${esc(r.name)}</b>
+        ${r.favorite ? '<span class="pill auto rec-auto">Used for auto runs</span>' : ''}</div>
         <p class="muted small">${esc(r.summary)}</p>
         ${r.lut_missing ? '<p class="err small">Its LUT is missing. Open it in the editor and pick another LUT.</p>' : ''}
-        <div class="rec-btns"><button class="small" data-redit="${esc(r.id)}">Edit in editor</button>
+        <div class="rec-btns">${r.favorite ? '' : `<button class="small" data-rfav="${esc(r.id)}">★ Use for auto</button>`}
+          <button class="${r.favorite ? '' : 'ghost '}small" data-redit="${esc(r.id)}">Edit in editor</button>
           <button class="ghost small" data-rren="${esc(r.id)}">Rename</button>
           <button class="ghost small" data-rdup="${esc(r.id)}">Duplicate</button>
           ${r.favorite ? '' : `<button class="danger small" data-rdel="${esc(r.id)}">Delete</button>`}</div></div></div>`).join('')
-    : '<div class="empty"><b>No recipes yet</b>Make one in the editor: Look tab, "Save as new…".</div>';
+    : '<div class="empty"><b>No recipes yet</b>Press "+ New recipe", or in the editor: Look tab, "Save as new…".</div>';
   const R = id => recipeOf(id);
   document.querySelectorAll('[data-rfav]').forEach(b => b.onclick = () => !R(b.dataset.rfav).favorite && busy(b, async () => { await setFavRecipe(b.dataset.rfav); openRecipesPage(); }));
   document.querySelectorAll('[data-redit]').forEach(b => b.onclick = () => {
@@ -1738,6 +1901,17 @@ async function openRecipesPage() {
     busy(b, async () => { await api('/api/recipes/' + b.dataset.rdel, {method: 'DELETE'}); await openRecipesPage(); refreshEditor(); });
   });
 }
+
+// New recipe from what the editor has now (the auto recipe's settings if nothing was changed).
+$('#recNew').onclick = e => {
+  const r = recipeOf(state.recipeId), edited = !!r && !same(state.s, r.settings);
+  const name = prompt(edited ? `Name of the new recipe (from your edited settings, based on "${r.name}")` : 'Name of the new recipe (starts as a copy of the current recipe; change it in the editor)',
+                      r ? r.name + (edited ? ' (edited)' : ' copy') : 'My recipe');
+  if (!name || !name.trim()) return;
+  busy(e.currentTarget, async () => {
+    const n = await post('/api/recipes', {name: name.trim(), settings: state.s});
+    toast(`Recipe "${n.name}" saved. You now have ${state.recipes.length + 1} recipes.`); await openRecipesPage(); });
+};
 
 // ---------- Apply to set ----------
 const sd = {step: 1, ids: [], pick: new Set(), excluded: new Set(), adjust: {}, setId: null, timer: null};
