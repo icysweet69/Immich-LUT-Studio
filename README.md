@@ -112,20 +112,25 @@ not a normal photo. Used directly they look flat and far too bright. When upload
   curve (LUT Studio feeds every LUT sRGB-encoded pictures; RAWs are developed linear and then sRGB-encoded,
   not with rawpy's BT.709 curve), lifts it by the chosen EV, encodes it to Cineon or LogC3 and looks it up
   in the original LUT. The LUT's output is used as it is.
+* **Camera logs**: Fujifilm **F-Log**, **F-Log2**, **F-Log2 C**, Sony **S-Log3** (S-Gamut3.Cine or S-Gamut3) and
+  Panasonic **V-Log**. Same one-time conversion, plus a 3×3 matrix from Rec.709/sRGB primaries into the camera's
+  gamut, using each maker's published curve. This makes, for example, Fujifilm's official film simulation LUTs
+  (download them from Fujifilm yourself) work on your photos. If the file name says the input
+  (`FLog2_FGamut`, `SLog3SGamut3.Cine`, `VLog`…), it is selected for you.
 * **Not sure**: the LUT is uploaded as a normal LUT, then a window shows the picture without the LUT and the
   results as Normal, Cineon and LogC3 side by side. Pick the one that looks like a normal photo.
 
 If the file name contains 2383, 2393, 3510, 3513, PFE, Cineon or LogC, a hint says it may be a log LUT,
 unless the file's comments say its input is display-referred, sRGB or Rec.709. LUT Studio never chooses for you.
-S-Log3, V-Log and other camera log formats are not supported.
+Canon Log, ARRI LogC4, Blackmagic Film and other camera logs are not supported yet.
 
 **Exposure lift:** LUT Studio suggests an EV (−2 to +2) that keeps 18 % grey at the same brightness through the
 converted LUT. Adjust it with the slider and the live before/after preview.
 
 **Change input type:** every uploaded `.cube` has a **Change input type** button on the LUTs page. LUT Studio keeps
 the original file (`data/luts/originals/`), so you can change the type or EV later without uploading again;
-it always converts from the original, so changes never stack. Converted looks show a "Converted: Cineon" or
-"Converted: LogC3" badge.
+it always converts from the original, so changes never stack. Converted looks show a badge such as
+"Converted: Cineon" or "Converted: F-Log2".
 
 **Strength (0–100 %):** blends the look with the picture without it. Each look has a saved default
 (built-in and normal looks 100 %, converted looks start at 70 %), set with the **Strength** /

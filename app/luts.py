@@ -345,7 +345,7 @@ def inspect_upload(filename, data):
         raise ValueError(f"Cannot read this .cube: {e}")
     comments = src.comments + ([src.title] if src.title else [])
     return {"name": name, "cube": True, "hint": lutconvert.log_hint(name, comments),
-            "size": src.size3, "shaper": src.lut1 is not None}
+            "suggest": lutconvert.suggest_input(name), "size": src.size3, "shaper": src.lut1 is not None}
 
 
 def save_upload(filename, data, kind="normal", ev=None):

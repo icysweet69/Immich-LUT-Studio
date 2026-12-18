@@ -296,12 +296,18 @@
           <option value="normal">Normal photo (sRGB/Rec.709)</option>
           <option value="cineon">Cineon film log</option>
           <option value="logc3">ARRI LogC3 (EI800)</option>
-          <option value="unsure">Not sure: compare all three on a photo</option>
+          <option value="flog">Fujifilm F-Log (F-Gamut)</option>
+          <option value="flog2">Fujifilm F-Log2 (F-Gamut)</option>
+          <option value="flog2c">Fujifilm F-Log2 C (F-Gamut C)</option>
+          <option value="slog3cine">Sony S-Log3 (S-Gamut3.Cine)</option>
+          <option value="slog3">Sony S-Log3 (S-Gamut3)</option>
+          <option value="vlog">Panasonic V-Log (V-Gamut)</option>
+          <option value="unsure">Not sure: compare Normal, Cineon and LogC3 on a photo</option>
         </select>
         <button id="lutUpload" disabled>Upload</button>
       </div>
       <p class="hint log-hint" id="lutHint" hidden></p>
-      <p class="muted small">S-Log3, V-Log and other camera log LUTs are not supported. Log LUTs are converted once
+      <p class="muted small">Camera log LUTs for Fujifilm F-Log/F-Log2, Sony S-Log3 and Panasonic V-Log work; other camera logs (Canon Log, LogC4, Blackmagic) are not supported yet. Log LUTs are converted once
         into a normal LUT; the original file is kept so you can change this later.</p>
       <p class="small" id="lutMsg"></p>
     </div>
@@ -325,7 +331,13 @@
             <option value="normal">Normal photo (sRGB/Rec.709)</option>
             <option value="cineon">Cineon film log</option>
             <option value="logc3">ARRI LogC3 (EI800)</option>
-            <option value="unsure">Not sure: compare all three</option>
+            <option value="flog">Fujifilm F-Log (F-Gamut)</option>
+            <option value="flog2">Fujifilm F-Log2 (F-Gamut)</option>
+            <option value="flog2c">Fujifilm F-Log2 C (F-Gamut C)</option>
+            <option value="slog3cine">Sony S-Log3 (S-Gamut3.Cine)</option>
+            <option value="slog3">Sony S-Log3 (S-Gamut3)</option>
+            <option value="vlog">Panasonic V-Log (V-Gamut)</option>
+            <option value="unsure">Not sure: compare Normal, Cineon and LogC3</option>
           </select>
           <label class="field-label" for="dlgAsset">Preview on</label>
           <select id="dlgAsset"></select>
@@ -439,6 +451,17 @@
   </div>
 </div>
 <div id="toasts" aria-live="polite"></div>
+<div class="modal ask" id="askDlg" hidden role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askText">
+  <form class="panel dlg ask-box" id="askForm" method="dialog">
+    <h3 id="askTitle"></h3>
+    <p id="askText"></p>
+    <input type="text" id="askInput" autocomplete="off" hidden>
+    <div class="dlg-actions">
+      <button type="button" class="ghost" id="askNo">Cancel</button>
+      <button type="submit" id="askYes">OK</button>
+    </div>
+  </form>
+</div>
 
 <script>
 // light / dark theme switch (v0.9.0): remembered on this device only
@@ -483,6 +506,27 @@ async function busy(btn, fn) {
   catch (e) { toast(e.message || String(e), true); }
   finally { if (btn) { btn.classList.remove('busy'); btn.disabled = false; } }
 }
+// Themed replacements for confirm() / prompt(): ask() -> true/false, askText() -> text or null.
+function askDialog({title = '', text = '', ok = 'OK', cancel = 'Cancel', danger = false, input = null}) {
+  return new Promise(resolve => {
+    const d = $('#askDlg'), inp = $('#askInput'), yes = $('#askYes'), was = document.activeElement;
+    $('#askTitle').textContent = title; $('#askTitle').hidden = !title;
+    $('#askText').textContent = text; $('#askText').hidden = !text;
+    yes.textContent = ok; $('#askNo').textContent = cancel; yes.className = danger ? 'danger solid' : '';
+    inp.hidden = input === null; inp.value = input ?? '';
+    d.hidden = false; d.classList.remove('in'); void d.offsetWidth; d.classList.add('in');
+    const stacked = document.body.classList.contains('modal-open'); document.body.classList.add('modal-open');
+    (input === null ? yes : inp).focus(); if (input !== null) inp.select();
+    const done = v => { d.hidden = true; $('#askForm').onsubmit = $('#askNo').onclick = d.onclick = d.onkeydown = null;
+      if (!stacked) document.body.classList.remove('modal-open'); was?.focus?.(); resolve(v); };
+    $('#askForm').onsubmit = e => { e.preventDefault(); done(input === null ? true : inp.value); };
+    $('#askNo').onclick = () => done(input === null ? false : null);
+    d.onclick = e => { if (e.target === d) done(input === null ? false : null); };
+    d.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); done(input === null ? false : null); } };
+  });
+}
+const ask = (text, o = {}) => askDialog({title: o.title ?? 'Are you sure?', text, ok: o.ok ?? 'Continue', danger: !!o.danger, cancel: o.cancel ?? 'Cancel'});
+const askText = (title, value = '', o = {}) => askDialog({title, text: o.text ?? '', ok: o.ok ?? 'Save', input: value});
 
 // ---------- settings (same structure as app/look.py) ----------
 // Video editor sliders (flat, as before): key, label, min, max, step, group, end labels
@@ -652,8 +696,8 @@ function useRecipe(id) {
   $('#recipeSel').value = state.recipeId || '';
   refreshEditor(); schedulePreview(0);
 }
-$('#recipeSel').onchange = e => {
-  if (!same(state.s, base()) && !confirm('Your changes to the sliders will be replaced by the recipe. Continue?')) {
+$('#recipeSel').onchange = async e => {
+  if (!same(state.s, base()) && !await ask('Your changes to the sliders will be replaced by the recipe.', {title: 'Switch recipe?', ok: 'Switch'})) {
     e.target.value = state.recipeId || ''; return; }
   useRecipe(e.target.value);
 };
@@ -663,11 +707,11 @@ $('#recipeUpdate').onclick = e => busy(e.currentTarget, async () => {
   await api('/api/recipes/' + r.id, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({settings: state.s})});
   await loadRecipes(); refreshEditor(); toast(`Recipe "${r.name}" updated.`);
 });
-$('#recipeNew').onclick = e => {
-  const r = recipeOf(state.recipeId);
-  const name = prompt('Name of the new recipe', r ? r.name + ' copy' : 'My recipe');
+$('#recipeNew').onclick = async e => {
+  const r = recipeOf(state.recipeId), btn = e.currentTarget;
+  const name = await askText('Name of the new recipe', r ? r.name + ' copy' : 'My recipe');
   if (!name) return;
-  busy(e.currentTarget, async () => {
+  busy(btn, async () => {
     const n = await post('/api/recipes', {name, settings: state.s});
     state.recipeId = n.id; await loadRecipes(); refreshEditor(); toast(`Recipe "${n.name}" saved.`);
   });
@@ -703,13 +747,14 @@ async function restoreLuts(btn, id) {
 $('#lutRestoreAll').onclick = e => restoreLuts(e.currentTarget, null);
 // A LUT that recipes use: the server refuses and names them; deleting anyway needs a second yes.
 async function deleteLut(btn, id) {
-  if (!confirm(id.startsWith('builtin:') ? `Delete the built-in LUT "${lutName(id)}"? You can restore it later at the bottom of this page.`
-                                          : `Delete the LUT "${lutName(id)}"? The uploaded file is removed.`)) return;
+  if (!await ask(id.startsWith('builtin:') ? `You can restore it later at the bottom of this page.` : `The uploaded file is removed.`,
+                 {title: `Delete "${lutName(id)}"?`, ok: 'Delete', danger: true})) return;
   const url = '/api/luts/' + encodeURIComponent(id);
   const r = await fetch(url, {method: 'DELETE'});
   if (r.status === 409) {
     const why = (await r.json()).detail;
-    if (!confirm(`${why}.\n\nDelete it anyway? Those recipes stop working until you give them another LUT. If it is the favourite's LUT, automatic runs stop and say why in the log.`)) return;
+    if (!await ask(`${why}. Those recipes stop working until you give them another LUT. If it is the favourite's LUT, automatic runs stop and say why in the log.`,
+                   {title: 'Delete it anyway?', ok: 'Delete anyway', danger: true})) return;
     await busy(btn, () => api(url + '?force=1', {method: 'DELETE'}));
   } else if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} toast(m, true); return; }
   toast(`Deleted ${lutName(id)}.`);
@@ -733,8 +778,8 @@ function moveLut(lid, gid) {
   const g = G(); if (gid) g.assign[lid] = gid; else delete g.assign[lid];
   saveGroups(g.groups, g.assign, `${lutName(lid)} → ${gid ? g.groups.find(x => x.id === gid).name : 'no group'}`);
 }
-$('#lutNewGroup').onclick = () => {
-  const name = prompt('Name of the new group', 'My looks'); if (!name || !name.trim()) return;
+$('#lutNewGroup').onclick = async () => {
+  const name = await askText('Name of the new group', 'My looks', {ok: 'Create'}); if (!name || !name.trim()) return;
   const g = G(); g.groups.push({id: Math.random().toString(36).slice(2, 10), name: name.trim()});
   saveGroups(g.groups, g.assign, `Group "${name.trim()}" created. Drag LUTs into it.`);
 };
@@ -767,12 +812,13 @@ function renderLutGroups() {
   const swap = (i, j) => { const g = G(); [g.groups[i], g.groups[j]] = [g.groups[j], g.groups[i]]; saveGroups(g.groups, g.assign); };
   document.querySelectorAll('[data-gup]').forEach(b => b.onclick = () => swap(+b.dataset.gup, +b.dataset.gup - 1));
   document.querySelectorAll('[data-gdown]').forEach(b => b.onclick = () => swap(+b.dataset.gdown, +b.dataset.gdown + 1));
-  document.querySelectorAll('[data-gren]').forEach(b => b.onclick = () => {
-    const g = G(), x = g.groups.find(y => y.id === b.dataset.gren), name = prompt('New name', x.name); if (!name || !name.trim()) return;
+  document.querySelectorAll('[data-gren]').forEach(b => b.onclick = async () => {
+    const x = G().groups.find(y => y.id === b.dataset.gren), name = await askText('Rename group', x.name), g = G(); if (!name || !name.trim()) return;
     x.name = name.trim(); saveGroups(g.groups, g.assign); });
-  document.querySelectorAll('[data-gdel]').forEach(b => b.onclick = () => {
-    const g = G(), x = g.groups.find(y => y.id === b.dataset.gdel);
-    if (!confirm(`Remove the group "${x.name}"? Its LUTs are kept and move to "Not in a group".`)) return;
+  document.querySelectorAll('[data-gdel]').forEach(b => b.onclick = async () => {
+    const x0 = G().groups.find(y => y.id === b.dataset.gdel);
+    if (!await ask('Its LUTs are kept and move to "Not in a group".', {title: `Remove the group "${x0.name}"?`, ok: 'Remove', danger: true})) return;
+    const g = G(), x = g.groups.find(y => y.id === x0.id) || x0;
     g.groups = g.groups.filter(y => y !== x); for (const k in g.assign) if (g.assign[k] === x.id) delete g.assign[k];
     saveGroups(g.groups, g.assign, `Group "${x.name}" removed.`); });
   // drag and drop (mouse; touch browsers that support it, otherwise the menu)
@@ -808,7 +854,7 @@ function renderLooks() {
     afterChange();
   });
 }
-const INPUTS = {normal: 'Normal photo', cineon: 'Cineon', logc3: 'LogC3'};
+const INPUTS = {normal: 'Normal photo', cineon: 'Cineon', logc3: 'LogC3', flog: 'F-Log', flog2: 'F-Log2', flog2c: 'F-Log2 C', slog3cine: 'S-Log3 Cine', slog3: 'S-Log3', vlog: 'V-Log'};
 const badge = l => l.input && l.input !== 'normal' ? ` <span class="pill conv" title="Log LUT converted at ${fmtEv(l.ev)}">Converted: ${INPUTS[l.input]}</span>` : '';
 const fmtEv = v => (+v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2)) + ' EV';
 const lutInfo = id => state.luts.find(l => l.id === id) || {};
@@ -825,6 +871,8 @@ $('#lutFile').onchange = async e => {
   try {
     const r = await api('/api/luts/inspect', {method: 'POST', body: fd});
     if (r.hint) { $('#lutHint').textContent = r.hint; $('#lutHint').hidden = false; }
+    // Camera LUT names usually say their input; don't keep that choice for the next, unrelated file.
+    $('#lutInput').value = r.suggest || (['normal', 'cineon', 'logc3', 'unsure'].includes($('#lutInput').value) ? $('#lutInput').value : 'normal');
     if (!r.cube) { $('#lutInput').value = 'normal'; $('#lutInput').disabled = true;
       $('#lutMsg').textContent = 'HaldCLUT images are always used as normal LUTs.'; }
     $('#lutUpload').disabled = false;
@@ -876,7 +924,7 @@ function dlgMode(first = false) {
     if (!dlg.evTouched) $('#dlgEv').value = kind === l.input && kind !== 'normal' ? l.ev : (dlg.evs?.[kind] ?? 0);
     if (!dlg.strTouched && kind !== 'unsure' && (kind === 'normal') !== (l.input === 'normal')) $('#dlgStr').value = kind === 'normal' ? 100 : 70;
   }
-  $('#dlgEvWrap').hidden = !(kind === 'cineon' || kind === 'logc3');
+  $('#dlgEvWrap').hidden = kind === 'normal' || kind === 'unsure';
   $('#dlgSave').disabled = kind === 'unsure';
   $('#dlgNote').textContent = !l.convertible ? 'Built-in looks and HaldCLUT images are normal LUTs; only their default strength can change.'
     : kind === 'unsure' ? 'Pick the result that looks like a normal photo. Each uses its suggested exposure lift.'
@@ -1536,10 +1584,10 @@ document.querySelectorAll('#cmpMode [data-cmp]').forEach(b => b.onclick = () => 
   cmp.mode = b.dataset.cmp; document.querySelectorAll('#cmpMode [data-cmp]').forEach(x => x.classList.toggle('on', x === b));
   if (!$('#cmpView').hidden) { cmpStrip(); cmpShow(); } });
 $('#cmpFav').onclick = e => busy(e.currentTarget, async () => { await setFavRecipe(cmp.look); cmpStrip(); cmpShow(); });
-$('#cmpOpen').onclick = () => {
+$('#cmpOpen').onclick = async () => {
   const l = cmpLooks().find(x => x.id === cmp.look); if (!l || l.before) return;
   if (l.recipe) {
-    if (state.recipeId !== l.id && !same(state.s, base()) && !confirm('Replace your unsaved editor changes with this recipe?')) return;
+    if (state.recipeId !== l.id && !same(state.s, base()) && !await ask('Your unsaved editor changes will be replaced by this recipe.', {title: 'Replace your changes?', ok: 'Replace'})) return;
     useRecipe(l.id);
   } else { state.s.lut = l.id; state.s.strength = lutStrength(l.id); }
   goTab('manual'); openEditor(cmp.photo);
@@ -1556,7 +1604,7 @@ async function loadHistory() {
     <td class="act"><button class="ghost small" data-undo="${esc(r.raw_id)}">Undo</button></td></tr>`).join('')
     : '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Nothing processed yet.</td></tr>';
   document.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
-    if (!confirm('Move the processed file to the Immich trash and put the original back into the manual album?')) return;
+    if (!await ask('The processed file goes to the Immich trash and the original goes back into the manual album.', {title: 'Undo this photo?', ok: 'Undo'})) return;
     const ok = await busy(b, async () => { await post('/api/undo/' + b.dataset.undo); return true; });
     if (ok) toast('Undone. The original is back in the manual album.');
     loadHistory(); loadManual();
@@ -1884,31 +1932,31 @@ async function openRecipesPage() {
     : '<div class="empty"><b>No recipes yet</b>Press "+ New recipe", or in the editor: Look tab, "Save as new…".</div>';
   const R = id => recipeOf(id);
   document.querySelectorAll('[data-rfav]').forEach(b => b.onclick = () => !R(b.dataset.rfav).favorite && busy(b, async () => { await setFavRecipe(b.dataset.rfav); openRecipesPage(); }));
-  document.querySelectorAll('[data-redit]').forEach(b => b.onclick = () => {
-    if (state.recipeId !== b.dataset.redit && !same(state.s, base()) && !confirm('Replace your unsaved editor changes with this recipe?')) return;
+  document.querySelectorAll('[data-redit]').forEach(b => b.onclick = async () => {
+    if (state.recipeId !== b.dataset.redit && !same(state.s, base()) && !await ask('Your unsaved editor changes will be replaced by this recipe.', {title: 'Replace your changes?', ok: 'Replace'})) return;
     useRecipe(b.dataset.redit); goTab('manual');
     const a = recSample(); if (a) openEditor(a.id); else toast(noPhotoMsg('to edit with a preview'));
   });
-  document.querySelectorAll('[data-rren]').forEach(b => b.onclick = () => {
-    const name = prompt('New name', R(b.dataset.rren).name); if (!name) return;
+  document.querySelectorAll('[data-rren]').forEach(b => b.onclick = async () => {
+    const name = await askText('Rename recipe', R(b.dataset.rren).name); if (!name) return;
     busy(b, async () => { await api('/api/recipes/' + b.dataset.rren, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})});
       await openRecipesPage(); refreshEditor(); });
   });
   document.querySelectorAll('[data-rdup]').forEach(b => b.onclick = () => busy(b, async () => { const n = await post(`/api/recipes/${b.dataset.rdup}/duplicate`);
     toast(`Created "${n.name}".`); await openRecipesPage(); }));
-  document.querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => {
-    if (!confirm(`Delete the recipe "${R(b.dataset.rdel).name}"? Photos already processed keep their own copy of the settings.`)) return;
+  document.querySelectorAll('[data-rdel]').forEach(b => b.onclick = async () => {
+    if (!await ask('Photos already processed keep their own copy of the settings.', {title: `Delete the recipe "${R(b.dataset.rdel).name}"?`, ok: 'Delete', danger: true})) return;
     busy(b, async () => { await api('/api/recipes/' + b.dataset.rdel, {method: 'DELETE'}); await openRecipesPage(); refreshEditor(); });
   });
 }
 
 // New recipe from what the editor has now (the auto recipe's settings if nothing was changed).
-$('#recNew').onclick = e => {
-  const r = recipeOf(state.recipeId), edited = !!r && !same(state.s, r.settings);
-  const name = prompt(edited ? `Name of the new recipe (from your edited settings, based on "${r.name}")` : 'Name of the new recipe (starts as a copy of the current recipe; change it in the editor)',
-                      r ? r.name + (edited ? ' (edited)' : ' copy') : 'My recipe');
+$('#recNew').onclick = async e => {
+  const r = recipeOf(state.recipeId), edited = !!r && !same(state.s, r.settings), btn = e.currentTarget;
+  const name = await askText('Name of the new recipe', r ? r.name + (edited ? ' (edited)' : ' copy') : 'My recipe',
+    {text: edited ? `Made from your edited settings, based on "${r.name}".` : 'Starts as a copy of the current recipe; change it in the editor.'});
   if (!name || !name.trim()) return;
-  busy(e.currentTarget, async () => {
+  busy(btn, async () => {
     const n = await post('/api/recipes', {name: name.trim(), settings: state.s});
     toast(`Recipe "${n.name}" saved. You now have ${state.recipes.length + 1} recipes.`); await openRecipesPage(); });
 };
@@ -2015,8 +2063,9 @@ async function showSetProgress(id) {
   await tick(); sd.timer = setInterval(tick, 2000);
 }
 $('#setRetry').onclick = e => busy(e.currentTarget, async () => { await post(`/api/sets/${sd.setId}/retry`); showSetProgress(sd.setId); });
-$('#setUndo').onclick = e => { if (!confirm('Undo this whole set? Its results go to the Immich trash and the originals go back into the manual album.')) return;
-  busy(e.currentTarget, async () => { const r = await post(`/api/sets/${sd.setId}/undo`); toast(`Set undone: ${r.undone} photo(s) reverted.`);
+$('#setUndo').onclick = async e => { const btn = e.currentTarget;
+  if (!await ask('Its results go to the Immich trash and the originals go back into the manual album.', {title: 'Undo this whole set?', ok: 'Undo set', danger: true})) return;
+  busy(btn, async () => { const r = await post(`/api/sets/${sd.setId}/undo`); toast(`Set undone: ${r.undone} photo(s) reverted.`);
     await showSetProgress(sd.setId); loadHistory(); }); };
 
 // ---------- video editor defaults (favourite recipe) ----------

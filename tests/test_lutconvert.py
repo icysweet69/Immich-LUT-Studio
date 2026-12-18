@@ -262,3 +262,50 @@ if __name__ == "__main__":
         print("ok", t.__name__)
     shutil.rmtree(DATA, ignore_errors=True)
     print(f"{len(tests)} tests passed")
+
+
+# ---------------- camera logs: F-Log/F-Log2/F-Log2 C, S-Log3, V-Log (0.13.0) ----------------
+def test_fuji_code_values():
+    # Fujifilm data sheets, 10-bit code values for 0 %, 18 %, 90 % reflection
+    # (Sony S-Log3 technical summary: 95 / 420 / 598; Panasonic V-Log: 128 / 433 / 602)
+    for enc, want in ((lc.encode_flog, (95, 470, 705)), (lc.encode_flog2, (95, 400, 570)),
+                      (lc.encode_slog3, (95, 420, 598)), (lc.encode_vlog, (128, 433, 602))):
+        got = [float(enc(x)) * 1023 for x in (0.0, 0.18, 0.90)]
+        assert np.allclose(got, want, atol=0.6), (got, want)
+    # Rec.709 -> F-Gamut (= Rec.2020 primaries) is the standard BT.2087 matrix; white stays white
+    assert np.allclose(lc.GAMUT["flog"][0], [0.6274, 0.3293, 0.0433], atol=1e-4)
+    for m in lc.GAMUT.values():
+        assert np.allclose(m.sum(1), 1.0, atol=1e-6)
+
+
+def _decode_fuji(v, enc):
+    """Numerical inverse of a Fujifilm encode (monotonic), for test LUTs only."""
+    xs = np.linspace(-0.01, 16, 400001)
+    return np.interp(v, enc(xs), xs)
+
+
+def test_fuji_roundtrip():
+    """A LUT that decodes F-Log2 / F-Gamut back to sRGB becomes an identity after conversion at 0 EV."""
+    for kind in ("flog", "flog2", "flog2c", "slog3cine", "slog3", "vlog"):
+        enc, back = lc.ENCODERS[kind], np.linalg.inv(lc.GAMUT[kind])
+        fuji = cube(lambda p: lc.linear_to_srgb(_decode_fuji(p, enc) @ back.T), 65)
+        lut_id = upload(f"XT_{kind}_to_709.cube", fuji, kind, 0.0)
+        assert luts.get_meta(lut_id)["input"] == kind
+        for v in ([0.18, 0.18, 0.18], [0.5, 0.3, 0.2], [0.8, 0.6, 0.4], [0.2, 0.4, 0.7]):
+            got = lookup(lut_id, v)
+            # F-Gamut C / S-Gamut3 / V-Gamut are very wide: 709 colours use a small part of the cube, so grid error is larger
+            assert np.allclose(got, v, atol=0.015 if kind != "flog" and kind != "flog2" else 0.01), (kind, v, got)
+        assert abs(lc.default_ev(lc.parse_cube(fuji.decode()), kind)) <= 0.02
+
+
+def test_fuji_hint_and_suggest():
+    s = lc.suggest_input
+    assert s("XH2S_FLog2_FGamut_to_ETERNA_BT.709_33grid_V.1.00.cube") == "flog2"
+    assert s("GFX_F-Log2C_to_ETERNA.cube") == "flog2c"
+    assert s("XT3_FLog_FGamut_to_WDR_BT.709.cube") == "flog"
+    assert s("Kodak 2383.cube") is None and s("Fuji Velvia.cube") is None
+    assert "F-Log2" in lc.log_hint("X_FLog2_to_PROVIA.cube", [])
+    assert s("SLog3SGamut3.CineToLC-709.cube") == "slog3cine" and s("S-Log3_S-Gamut3_to_709.cube") == "slog3"
+    assert s("Film_SLog3.cube") == "slog3cine" and "gamut" in lc.log_hint("Film_SLog3.cube", [])
+    assert "gamut" not in lc.log_hint("SLog3SGamut3.CineToLC-709.cube", [])
+    assert s("VLog_to_V709_forV35_ver100.cube") == "vlog" and s("Look_V-Log.cube") == "vlog"
