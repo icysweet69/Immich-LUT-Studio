@@ -2,6 +2,27 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.13.0] - 2026-12-18
+
+### Added
+- **Camera log LUTs**: the "This LUT expects" choice (upload and Change input type) now also offers Fujifilm
+  F-Log (F-Gamut), F-Log2 (F-Gamut), F-Log2 C (F-Gamut C), Sony S-Log3 (S-Gamut3.Cine), Sony S-Log3 (S-Gamut3) and
+  Panasonic V-Log (V-Gamut). So camera makers' film-look LUTs (for example Fujifilm's film simulation LUTs, which
+  you download yourself; none are included) work on normally developed photos. The conversion converts the
+  photo's Rec.709/sRGB colours into the camera gamut (3×3 matrix) and encodes them with the maker's published curve
+  (Fujifilm F-Log / F-Log2 / F-Log2 C data sheets, Sony S-Log3 technical summary, Panasonic V-Log/V-Gamut
+  reference). EV suggestion, strength, badge and "change later" work as for Cineon and LogC3.
+- When the file name says the input (e.g. `..._FLog2_FGamut_to_ETERNA_BT.709_...`, `SLog3SGamut3.Cine...`,
+  `VLog_to_V709...`), that type is selected and a hint says why. An S-Log3 name without a gamut picks S-Gamut3.Cine,
+  the common one, and says to check.
+
+### Changed
+- **Pop-ups match the theme**: every confirmation and name prompt (delete LUT/recipe/group, undo, new recipe,
+  rename, switch recipe…) is now an in-page dialog in the Sunset Glow look (dark and light), instead of the
+  browser's grey box. Delete and undo-set buttons are red. Enter confirms, Esc or a click outside cancels.
+  The LUT and Apply-to-set dialogs get the same blurred backdrop, gradient top edge, soft open animation and
+  sentence-case titles.
+
 ## [0.12.0] - 2026-12-18
 
 ### Added

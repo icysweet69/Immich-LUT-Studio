@@ -7,10 +7,20 @@ are developed with rawpy gamma=(1,1), i.e. linear, NOT rawpy's default BT.709
 curve). So for every grid point we:
   1. decode sRGB -> linear (exact inverse of processing._linear_to_srgb)
   2. multiply by 2^EV (no clip above 1.0)
-  3. encode to Cineon or LogC3 (EI 800), clip to 0..1
-  4. look the result up in the source LUT (1D shaper, DOMAIN_MIN/MAX respected)
-  5. store the result as-is: the source LUT's output is already display-ready.
-sRGB and Rec.709 share primaries, so no gamut matrix is needed.
+  3. for camera logs with their own gamut (Fujifilm F-Gamut / F-Gamut C, Sony
+     S-Gamut3 / S-Gamut3.Cine, Panasonic V-Gamut): convert the linear
+     Rec.709/sRGB primaries into that gamut (3x3 matrix, D65)
+  4. encode to Cineon, LogC3 (EI 800), F-Log, F-Log2, F-Log2 C, S-Log3 or V-Log,
+     clip to 0..1
+  5. look the result up in the source LUT (1D shaper, DOMAIN_MIN/MAX respected)
+  6. store the result as-is: the source LUT's output is already display-ready.
+sRGB and Rec.709 share primaries, so Cineon and LogC3 need no gamut matrix (LogC3
+LUTs for Rec.709 primaries are the common case).
+Camera curves and gamuts follow the makers' published specifications: Fujifilm
+F-Log / F-Log2 / F-Log2 C data sheets, Sony's S-Log3 / S-Gamut3(.Cine)
+technical summary, Panasonic's V-Log/V-Gamut reference manual. Their input is
+scene reflection, 18 % grey = 0.18. No camera maker's LUTs are included; users
+upload their own copies.
 """
 import os
 import re
@@ -22,8 +32,15 @@ INPUT_TYPES = {
     "normal": "Normal photo (sRGB/Rec.709)",
     "cineon": "Cineon film log",
     "logc3": "ARRI LogC3 (EI800)",
+    "flog": "Fujifilm F-Log (F-Gamut)",
+    "flog2": "Fujifilm F-Log2 (F-Gamut)",
+    "flog2c": "Fujifilm F-Log2 C (F-Gamut C)",
+    "slog3cine": "Sony S-Log3 (S-Gamut3.Cine)",
+    "slog3": "Sony S-Log3 (S-Gamut3)",
+    "vlog": "Panasonic V-Log (V-Gamut)",
 }
-BADGE = {"cineon": "Cineon", "logc3": "LogC3"}
+BADGE = {"cineon": "Cineon", "logc3": "LogC3", "flog": "F-Log", "flog2": "F-Log2", "flog2c": "F-Log2 C",
+         "slog3cine": "S-Log3 Cine", "slog3": "S-Log3", "vlog": "V-Log"}
 EV_MIN, EV_MAX = -2.0, 2.0
 GREY = 0.18
 LUMA = np.array([0.2126, 0.7152, 0.0722])
@@ -60,7 +77,57 @@ def encode_logc3(x):
     return np.where(x > 0.010591, hi, lo)
 
 
-ENCODERS = {"cineon": encode_cineon, "logc3": encode_logc3}
+def _fuji_log(cut1, a, b, c, d, e, f):
+    def encode(x):
+        x = np.asarray(x, np.float64)
+        hi = c * np.log10(np.maximum(a * x + b, 1e-10)) + d
+        return np.where(x >= cut1, hi, e * x + f)
+    return encode
+
+
+# Fujifilm data sheets: out = c*log10(a*in + b) + d (in >= cut1), else e*in + f
+encode_flog = _fuji_log(0.00089, 0.555556, 0.009468, 0.344676, 0.790453, 8.735631, 0.092864)
+encode_flog2 = _fuji_log(0.000889, 5.555556, 0.064829, 0.245281, 0.384316, 8.799461, 0.092864)
+
+
+
+def encode_slog3(x):
+    """Sony S-Log3 (technical summary), full-range 0..1 code value."""
+    x = np.asarray(x, np.float64)
+    hi = (420 + np.log10(np.maximum((x + 0.01) / 0.19, 1e-10)) * 261.5) / 1023
+    lo = (x * (171.2102946929 - 95) / 0.01125 + 95) / 1023
+    return np.where(x >= 0.01125, hi, lo)
+
+
+def encode_vlog(x):
+    """Panasonic V-Log."""
+    x = np.asarray(x, np.float64)
+    hi = 0.241514 * np.log10(np.maximum(x + 0.00873, 1e-10)) + 0.598206
+    return np.where(x >= 0.01, hi, 5.6 * x + 0.125)
+
+
+ENCODERS = {"cineon": encode_cineon, "logc3": encode_logc3,
+            "flog": encode_flog, "flog2": encode_flog2, "flog2c": encode_flog2,  # F-Log2 C = F-Log2 curve
+            "slog3cine": encode_slog3, "slog3": encode_slog3, "vlog": encode_vlog}
+
+
+def rgb_to_xyz(primaries, white=(0.3127, 0.3290)):
+    """3x3 linear RGB -> XYZ matrix from xy chromaticities (Y of white = 1)."""
+    xyz = np.array([[x / y, 1.0, (1 - x - y) / y] for x, y in primaries]).T
+    w = np.array([white[0] / white[1], 1.0, (1 - white[0] - white[1]) / white[1]])
+    return xyz * np.linalg.solve(xyz, w)
+
+
+REC709 = ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060))
+F_GAMUT = ((0.708, 0.292), (0.170, 0.797), (0.131, 0.046))  # = Rec.2020 primaries
+F_GAMUT_C = ((0.7347, 0.2653), (0.0263, 0.9737), (0.1173, -0.0224))
+S_GAMUT3 = ((0.730, 0.280), (0.140, 0.855), (0.100, -0.050))
+S_GAMUT3_CINE = ((0.766, 0.275), (0.225, 0.800), (0.089, -0.087))
+V_GAMUT = ((0.730, 0.280), (0.165, 0.840), (0.100, -0.030))
+_TO_709 = rgb_to_xyz(REC709)
+GAMUT = {k: np.linalg.solve(rgb_to_xyz(g), _TO_709)  # linear Rec.709 -> linear target gamut
+         for k, g in (("flog", F_GAMUT), ("flog2", F_GAMUT), ("flog2c", F_GAMUT_C),
+                      ("slog3cine", S_GAMUT3_CINE), ("slog3", S_GAMUT3), ("vlog", V_GAMUT))}
 
 
 def to_log(srgb, kind, ev):
@@ -68,6 +135,8 @@ def to_log(srgb, kind, ev):
     if kind == "normal":
         return np.asarray(srgb, np.float64)
     lin = srgb_to_linear(srgb) * (2.0 ** ev)  # no clip above 1.0 here
+    if kind in GAMUT:
+        lin = lin @ GAMUT[kind].T
     return np.clip(ENCODERS[kind](lin), 0.0, 1.0)
 
 
@@ -256,13 +325,35 @@ def cube_text(table, source_name, kind, ev, n=GRID):
 
 # ---------------- "may be a log LUT" hint ----------------
 LOG_NAME = re.compile(r"2383|2393|3510|3513|pfe|cineon|logc", re.I)
+_S = r"[\s_.-]?"
+CAMERA_NAME = [("flog2c", re.compile(rf"f{_S}log{_S}2{_S}c", re.I)),
+               ("flog2", re.compile(rf"f{_S}log{_S}2", re.I)),
+               ("flog", re.compile(rf"f{_S}log", re.I)),
+               ("slog3cine", re.compile(rf"s{_S}gamut{_S}3{_S}cine", re.I)),
+               ("slog3", re.compile(rf"s{_S}gamut{_S}3", re.I)),
+               ("slog3cine", re.compile(rf"s{_S}log{_S}3", re.I)),  # gamut not named: .Cine is the common one
+               ("vlog", re.compile(rf"v{_S}log|v{_S}gamut", re.I))]
 DISPLAY_IN = re.compile(r"display[\s_-]*referred", re.I)
 NORMAL_WORD = re.compile(r"\bsrgb\b|rec\.?\s*709|bt\.?\s*709|\b709\b", re.I)
 INPUT_WORD = re.compile(r"\binput\b|\bin\s*:|\bfrom\b|\bsource\b", re.I)
 
 
+def suggest_input(filename):
+    """Camera LUT names usually say their input (e.g. ..._FLog2_FGamut_to_ETERNA_BT.709_...): that type or None."""
+    for kind, rx in CAMERA_NAME:
+        if rx.search(filename or ""):
+            return kind
+    return None
+
+
 def log_hint(filename, comments):
     """Return a hint text if the name suggests a log LUT, unless its comments say the input is display/sRGB/709."""
+    cam = suggest_input(filename)
+    if cam:
+        extra = (" The name doesn't say the gamut; S-Gamut3.Cine is the most common, but check the LUT's notes."
+                 if cam == "slog3cine" and not CAMERA_NAME[3][1].search(filename) else "")
+        return (f"The name says this LUT expects {INPUT_TYPES[cam].split(' (')[0]}, so '{INPUT_TYPES[cam]}' is "
+                f"selected.{extra} Check where you got it; you can change it.")
     m = LOG_NAME.search(filename or "")
     if not m:
         return None
