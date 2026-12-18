@@ -94,6 +94,8 @@ behind a public reverse proxy.
 | **History** | Everything processed, with the recipe used. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. **Sets** lists the "Apply to set" runs: Details shows progress, failures with the reason, **Retry failed** and **Undo this set**. |
 | **Activity** | Connection status, pause/resume automatic processing, "check now", and the log. |
 
+The sun/moon button in the header switches between the dark theme and a light mode with neutral greys, which is better for judging colours. The choice is remembered per browser.
+
 **Built-in looks (all on the warm side):** Disposable Flash (the default favourite),
 Warm Portrait 400, Golden Hour 200, Honey Expired, Sunset Fade, Warm Vivid 100,
 Amber Night 800, Warm Mono 400. These are original looks made for this tool.

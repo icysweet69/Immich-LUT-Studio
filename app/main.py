@@ -88,7 +88,8 @@ def startup():
 # ---------------- login ----------------
 LOGIN_HTML = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LUT Studio · Login</title><link rel="stylesheet" href="/static/style.css"></head>
+<title>LUT Studio · Login</title><link rel="stylesheet" href="/static/style.css">
+<script>try{{if(localStorage.getItem("ils-theme")==="light")document.documentElement.dataset.theme="light"}}catch(e){{}}</script></head>
 <body class="login"><form method="post" action="/login" class="card">
 <h1>LUT Studio</h1><p class="muted" style="margin:0">{hint}</p>{error}
 <input type="text" name="username" placeholder="{user_label}" autocomplete="username" autofocus required>
