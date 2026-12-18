@@ -4,6 +4,7 @@
       "lut": "builtin:Disposable Flash.cube" | None,
       "strength": 0..100,                       # LUT strength (None = the LUT's default)
       "exposure": -3..3, "temp": -100..100, "tint": -100..100,
+      "denoise": {"strength": 0..100, "iso": bool},   # noise reduction; iso = scale it by the photo's ISO
       "halation": {"strength", "size", "threshold", "hue"},     # 0..100 each
       "bloom": {"strength", "size"},
       "grain": {"strength", "size", "softness", "colour"},
@@ -23,6 +24,7 @@ DEFAULTS = {
     "lut": None,
     "strength": None,
     "exposure": 0.0, "temp": 0.0, "tint": 0.0,
+    "denoise": {"strength": 0.0, "iso": True},
     "halation": {"strength": 0.0, "size": 30.0, "threshold": 70.0, "hue": 30.0},
     "bloom": {"strength": 0.0, "size": 40.0},
     "grain": {"strength": 0.0, "size": 30.0, "softness": 40.0, "colour": 0.0},
@@ -63,6 +65,9 @@ def clean(s, lut=None):
     d["temp"] = _num(s.get("temp", 0), -100, 100, 0)
     d["tint"] = _num(s.get("tint", 0), -100, 100, 0)
     d["vignette"] = _num(s.get("vignette", 0), 0, 100, 0)
+    dn = s.get("denoise") if isinstance(s.get("denoise"), dict) else {}
+    d["denoise"]["strength"] = _num(dn.get("strength", 0), 0, 100, 0)
+    d["denoise"]["iso"] = dn.get("iso") is not False
     g = s.get("grain")
     if isinstance(g, dict):
         for k in d["grain"]:
@@ -118,6 +123,8 @@ def summary(s):
         parts.append(f"{s['exposure']:+g} EV")
     if s["temp"] or s["tint"]:
         parts.append(f"WB {s['temp']:+g}/{s['tint']:+g}")
+    if s["denoise"]["strength"]:
+        parts.append(f"noise reduction {s['denoise']['strength']:g}" + (" by ISO" if s["denoise"]["iso"] else ""))
     for k in ("halation", "bloom", "grain"):
         if s[k]["strength"]:
             parts.append(f"{k} {s[k]['strength']:g}")
@@ -132,6 +139,7 @@ COPY_GROUPS = {
     "look": ("lut", "strength"),
     "exposure": ("exposure",),
     "wb": ("temp", "tint"),
+    "denoise": ("denoise",),
     "glow": ("halation", "bloom"),
     "grain": ("grain",),
     "vignette": ("vignette",),

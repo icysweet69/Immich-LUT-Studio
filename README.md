@@ -86,7 +86,7 @@ behind a public reverse proxy.
 
 | Page | What it does |
 |---|---|
-| **Manual** | Thumbnails of the manual album. Click one to open the editor: drag the line across the picture to compare before and after. The settings are in tabs: **Look** (recipe, LUT, strength), **Light** (exposure, temperature, tint), **Glow** (halation, bloom), **Film** (grain, vignette) and **Border**. **100 % view** shows the finished photo at full size (tap the small preview to move it). **Apply to set…** copies the settings to other photos. Tick several pictures to process them all with the current settings. |
+| **Manual** | Thumbnails of the manual album. Click one to open the editor: drag the line across the picture to compare before and after. The settings are in tabs: **Look** (recipe, LUT, strength), **Light** (exposure, temperature, tint, noise reduction), **Glow** (halation, bloom), **Film** (grain, vignette) and **Border**. **100 % view** shows the finished photo at full size (tap the small preview to move it). **Apply to set…** copies the settings to other photos. Tick several pictures to process them all with the current settings. |
 | **Video** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
 | **Recipes** | Your saved looks, each with a preview: ★ (the favourite), Edit in editor, Rename, Duplicate, Delete. The ★ recipe is used for everything in the auto album and is where the editors start. |
 | **Compare** | A grid of your pictures × every LUT (with the editor's other settings) or × every recipe. Click ★ on a recipe row to make it the favourite. |
@@ -143,6 +143,15 @@ grain, vignette and border. In the editor's Look tab:
   stops and the log says why; LUT Studio never picks another LUT.
 * Every processed photo keeps a copy of the settings it was made with (in the history), so changing a recipe
   later never changes what happened before.
+
+**Noise reduction** (Light tab, optional, off by default): smooths digital noise before everything else,
+colour noise (the blotchy kind small sensors make at high ISO) strongly and brightness noise gently, keeping edges
+and fine texture. With **Follow ISO** ticked (the default) the strength you set is scaled by the photo's ISO from
+its metadata: nothing at ISO 200 or lower, 20 % at 400, 40 % at 800, 60 % at 1600, 80 % at 3200 and the full
+strength from ISO 6400. A photo without an ISO gets half. So one recipe can clean up night shots and leave base-ISO
+photos untouched. Untick it for a fixed strength. The editor shows the photo's ISO and the strength applied.
+Grain is added afterwards, so you can trade digital noise for film grain. It adds a few seconds per 16 MP photo.
+Photos only (not videos).
 
 **Halation and bloom** (Glow tab, worked out in linear light before the LUT)
 

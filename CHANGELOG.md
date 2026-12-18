@@ -2,9 +2,16 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-18
+
+Also contains the image workflow, license and security hardening that had not been released yet.
 
 ### Added
+- **Noise reduction** (Light tab, optional, off by default): edge-preserving smoothing before exposure and the LUT,
+  strong on colour noise and gentle on brightness noise. **Follow ISO** (on by default) scales the strength by the
+  photo's ISO, read from its metadata with ExifTool (none at ISO 200, full from 6400, half if the ISO is unknown).
+  Saved in recipes, used by automatic runs, the 100 % view and Apply to set ("Noise reduction" copy option).
+  The editor shows the photo's ISO and the strength applied. Photos only.
 - MIT `LICENSE` and a "License / Third-party software" section in the README (documentation only, no app change).
 - README note: unofficial community project, not affiliated with or endorsed by Immich or FUTO.
 - **Ready-made Docker image**: a GitHub Actions workflow builds the image for every published release and pushes it to

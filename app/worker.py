@@ -145,6 +145,18 @@ def decode_original(asset_id, half_size=False):
         return processing.decode_info(fetch_original(asset_id), half_size=half_size)
 
 
+_isos = OrderedDict()
+
+
+def photo_iso(asset_id):
+    """ISO from the cached original's metadata (remembered per photo), or None."""
+    if asset_id not in _isos:
+        _isos[asset_id] = processing.read_iso(fetch_original(asset_id))
+        while len(_isos) > 500:
+            _isos.popitem(last=False)
+    return _isos[asset_id]
+
+
 # ---------------- preview cache ----------------
 _previews = OrderedDict()
 _preview_lock = threading.Lock()
@@ -209,8 +221,12 @@ def render_preview(asset_id, settings, max_side, before=False):
         s = look.clean({"border": (settings or {}).get("border")})
         return processing.jpeg_bytes(processing.render(lin, None, s, frame=full)), final_size(full, s)
     s, lut = resolve(settings)
-    rgb = processing.render(lin, lut, s, seed=processing.seed_for(asset_id), frame=full)
-    return processing.jpeg_bytes(rgb), final_size(full, s)
+    iso = photo_iso(asset_id)
+    rgb = processing.render(lin, lut, s, seed=processing.seed_for(asset_id), frame=full, iso=iso)
+    info = final_size(full, s)
+    info["iso"] = iso
+    info["denoise"] = processing.denoise_amount(s["denoise"], iso)
+    return processing.jpeg_bytes(rgb), info
 
 
 _full = {"id": None, "lin": None}
@@ -241,7 +257,8 @@ def render_crop(asset_id, settings, cx, cy, w=900, h=640, before=False):
     s, lut = resolve(settings)
     base, _ = preview_base(asset_id)
     rgb = processing.render(crop, lut, s, seed=processing.seed_for(asset_id), frame=(fh, fw),
-                            region=(x0, y0, x0 + w, y0 + h), context=base, border=False)
+                            region=(x0, y0, x0 + w, y0 + h), context=base, border=False,
+                            iso=photo_iso(asset_id))
     return processing.jpeg_bytes(rgb, 92)
 
 
@@ -308,7 +325,7 @@ def process_asset(raw_id, settings, mode, source_album_id, reprocess=False, reci
 
     lin, _ = decode_original(raw_id)
     src = fetch_original(raw_id)
-    rgb8 = processing.render(lin, lut, s, seed=processing.seed_for(raw_id))
+    rgb8 = processing.render(lin, lut, s, seed=processing.seed_for(raw_id), iso=photo_iso(raw_id))
     del lin
 
     out_name = processing.output_name(name)

@@ -281,7 +281,9 @@ def preview(asset_id: str, s: str = "", size: int = 1200, before: bool = False):
     data, info = _render_errors(lambda: worker.render_preview(asset_id, settings, size, before))
     return Response(data, media_type="image/jpeg",
                     headers={"Cache-Control": "no-store", "X-Final-Size": "%dx%d" % info["final"],
-                             "X-Photo-Size": "%dx%d" % info["photo"], "X-Format-Extra": "%dx%d" % info["extra"]})
+                             "X-Photo-Size": "%dx%d" % info["photo"], "X-Format-Extra": "%dx%d" % info["extra"],
+                             "X-Photo-ISO": "%g" % info["iso"] if info.get("iso") else "",
+                             "X-Denoise": "%d" % round(100 * info.get("denoise", 0))})
 
 
 @app.get("/api/crop/{asset_id}")

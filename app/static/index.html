@@ -213,7 +213,7 @@
       <div>
         <div class="eyebrow">Complete looks · ★ = automatic album and editor start</div>
         <h2>Recipes</h2>
-        <p class="muted small">A recipe keeps LUT, strength, exposure, white balance, halation, bloom, grain, vignette and border.
+        <p class="muted small">A recipe keeps LUT, strength, exposure, white balance, noise reduction, halation, bloom, grain, vignette and border.
           Create one from the editor (Look tab, "Save as new…"). The ★ recipe is used for everything in <b id="autoNameF"></b>.</p>
       </div>
     </div>
@@ -349,6 +349,7 @@
           <label class="radio"><input type="checkbox" data-copy="look" checked> LUT and strength</label>
           <label class="radio"><input type="checkbox" data-copy="exposure"> Exposure</label>
           <label class="radio"><input type="checkbox" data-copy="wb"> White balance</label>
+          <label class="radio"><input type="checkbox" data-copy="denoise" checked> Noise reduction</label>
           <label class="radio"><input type="checkbox" data-copy="glow" checked> Halation / bloom</label>
           <label class="radio"><input type="checkbox" data-copy="grain" checked> Grain</label>
           <label class="radio"><input type="checkbox" data-copy="vignette" checked> Vignette</label>
@@ -421,7 +422,7 @@ const GROUPS = [
 const FINISHES = [['Clean', 0, 0], ['Subtle', 15, 15], ['Film', 30, 25], ['Disposable', 45, 40]];
 const ZERO = () => Object.fromEntries(SLIDERS.map(s => [s[0], 0]));
 
-const DEF = {lut: null, strength: null, exposure: 0, temp: 0, tint: 0,
+const DEF = {lut: null, strength: null, exposure: 0, temp: 0, tint: 0, denoise: {strength: 0, iso: true},
   halation: {strength: 0, size: 30, threshold: 70, hue: 30}, bloom: {strength: 0, size: 40},
   grain: {strength: 0, size: 30, softness: 40, colour: 0}, vignette: 0,
   border: {top: 0, bottom: 0, left: 0, right: 0, unit: 'pct', link: 'all', color: '#ffffff', line: 0,
@@ -448,6 +449,7 @@ const PS = [
   ['exposure', 'Exposure', -2, 2, 0.1, 'light', ['Darker', 'Brighter']],
   ['temp', 'Temperature', -100, 100, 1, 'light', ['Cooler', 'Warmer']],
   ['tint', 'Tint', -100, 100, 1, 'light', ['Green', 'Magenta']],
+  ['denoise.strength', 'Noise reduction', 0, 100, 1, 'light', null, 'Noise reduction · smooths digital noise, colour noise most'],
   ['halation.strength', 'Halation', 0, 100, 1, 'glow', null, 'Halation · red-orange glow around bright lights'],
   ['halation.size', 'Size', 0, 100, 1, 'glow', ['Tight', 'Wide']],
   ['halation.threshold', 'Threshold', 0, 100, 1, 'glow', ['More glows', 'Only the brightest']],
@@ -461,7 +463,7 @@ const PS = [
   ['vignette', 'Vignette', 0, 100, 1, 'film', null, 'Vignette'],
 ];
 const PGROUPS = [
-  ['light', 'Light and colour', 'Exposure and white balance, before everything else. No automatic exposure: each photo keeps its own light.'],
+  ['light', 'Light and colour', 'Noise reduction (optional), then exposure and white balance, before everything else. No automatic exposure: each photo keeps its own light.'],
   ['glow', 'Glow', 'In linear light, before the LUT. Sizes follow the photo, so the preview and the full-size file look the same.'],
   ['film', 'Film finish', 'After the LUT: vignette, then grain (strongest in the midtones, a fixed pattern per photo). Use the 100 % view to judge grain.'],
 ];
@@ -808,7 +810,9 @@ $('#sliders').innerHTML = PGROUPS.map(([g, title, help]) => `
           <output class="val" id="v${pid(path)}" for="${pid(path)}"></output></div>
         <input type="range" class="r-${path.replace('.', '-')}" id="${pid(path)}" min="${min}" max="${max}" step="${step}" value="0">
         ${ends ? `<div class="ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}
-      </div>`).join('')}
+      </div>${path === 'denoise.strength' ? `
+      <label class="radio dn-iso"><input type="checkbox" id="p_denoise_iso"> Follow ISO
+        <span class="muted small" id="dnIsoTxt" title="None at ISO 200 or lower, rising to the full strength at ISO 6400 and above">none at ISO 200, full at 6400</span></label>` : ''}`).join('')}
     <p class="group-help">${help}</p>
   </div>`).join('');
 function showP(path) {
@@ -820,12 +824,24 @@ function showP(path) {
   const eff = effectOf(path);
   el.closest('.slider').classList.toggle('dim', !!eff && !getP(state.s, eff));
 }
-const groupPaths = g => g === 'look' ? ['lut', 'strength'] : g === 'border' ? ['border'] : PS.filter(x => x[5] === g).map(x => x[0]);
+const groupPaths = g => g === 'look' ? ['lut', 'strength'] : g === 'border' ? ['border'] :
+  PS.filter(x => x[5] === g).map(x => x[0]).concat(g === 'light' ? ['denoise.iso'] : []);
+// Noise reduction: what it does on this photo (ISO from the last preview).
+function showDenoise() {
+  const d = state.s.denoise, iso = state.photo?.iso, amt = state.photo?.dn;
+  $('#p_denoise_iso').checked = d.iso;
+  $('#p_denoise_iso').closest('label').classList.toggle('dim', !d.strength);
+  let t = 'none at ISO 200, full at 6400';
+  if (d.strength && d.iso) t = iso ? `this photo: ISO ${iso}, applied ${amt ?? '…'}` : 'no ISO in this photo → half';
+  else if (d.strength && iso) t = `this photo: ISO ${iso}`;
+  $('#dnIsoTxt').textContent = t;
+}
+$('#p_denoise_iso').onchange = e => { state.s.denoise.iso = e.target.checked; afterChange(0); };
 const groupChanged = g => groupPaths(g).some(p => JSON.stringify(getP(norm(state.s), p)) !== JSON.stringify(getP(base(), p)));
 function refreshEditor() {
   state.s = norm(state.s);
   PS.forEach(([p]) => showP(p));
-  renderLooks(); showStrength(); showBorder();
+  renderLooks(); showStrength(); showBorder(); showDenoise();
   ['light', 'glow', 'film', 'border'].forEach(g => { const b = document.querySelector(`[data-greset="${g}"]`); if (b) b.hidden = !groupChanged(g); });
   const n = ['look', 'light', 'glow', 'film', 'border'].filter(groupChanged).length;
   $('#resetSliders').textContent = n ? `Reset all (${n})` : 'Reset all'; $('#resetSliders').disabled = !n;
@@ -1027,8 +1043,10 @@ async function loadImage(el, url, key) {
     const sz = h => (r.headers.get(h) || '').split('x').map(Number);
     if (key === 'after' && r.headers.get('X-Final-Size')) {
       const [w, hh] = sz('X-Photo-Size'), [fw, fh] = sz('X-Final-Size'), [ex, ey] = sz('X-Format-Extra');
-      const first = !state.photo; state.photo = {w, h: hh, fw, fh, ex, ey};
+      const first = !state.photo; state.photo = {w, h: hh, fw, fh, ex, ey,
+        iso: r.headers.get('X-Photo-ISO') || null, dn: r.headers.get('X-Denoise')};
       if (first) showBorder(); else showFinal();
+      showDenoise();
     }
     if (el.dataset.obj) URL.revokeObjectURL(el.dataset.obj);
     el.dataset.obj = URL.createObjectURL(blob);
@@ -1476,7 +1494,7 @@ async function openRecipesPage() {
 // ---------- Apply to set ----------
 const sd = {step: 1, ids: [], pick: new Set(), excluded: new Set(), adjust: {}, setId: null, timer: null};
 const copyGroups = () => [...document.querySelectorAll('[data-copy]')].filter(x => x.checked).map(x => x.dataset.copy);
-const COPY = {look: ['lut', 'strength'], exposure: ['exposure'], wb: ['temp', 'tint'], glow: ['halation', 'bloom'], grain: ['grain'],
+const COPY = {look: ['lut', 'strength'], exposure: ['exposure'], wb: ['temp', 'tint'], denoise: ['denoise'], glow: ['halation', 'bloom'], grain: ['grain'],
   vignette: ['vignette'], border: ['border']};
 // Each photo: the recipe's settings, with the ticked groups copied from the edited photo, plus its own adjustments.
 function setSettings(id) {
