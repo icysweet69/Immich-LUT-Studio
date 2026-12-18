@@ -251,14 +251,24 @@
     <div class="sec-head">
       <div>
         <h2>Compare looks</h2>
-        <p class="muted small">Uses the selected pictures from the manual album (or the first 4). LUT rows use the editor's other settings;
-          recipe rows use the whole recipe. Star a recipe to make it the favourite.</p>
+        <p class="muted small" id="cmpNote">Pick a photo, then tap the looks below. Hold the big picture to see the original.</p>
       </div>
       <div class="actions"><div class="seg" id="cmpMode" role="group" aria-label="Compare">
-        <button type="button" data-cmp="luts" class="on">LUTs</button><button type="button" data-cmp="recipes">Recipes</button></div>
-        <button id="runCompare">Render grid</button></div>
+        <button type="button" data-cmp="luts" class="on">LUTs</button><button type="button" data-cmp="recipes">Recipes</button></div></div>
     </div>
-    <div class="cmp" id="cmpOut"></div>
+    <div class="cmp-chips" id="cmpPhotos" role="radiogroup" aria-label="Photo"></div>
+    <div class="cmp-view" id="cmpView" hidden>
+      <div class="cmp-stage" id="cmpStage">
+        <img id="cmpBig" alt="">
+        <span class="cmp-tag cmp-name" id="cmpName"></span>
+        <span class="cmp-tag cmp-hold" id="cmpHold">Hold for original</span>
+        <span class="spinner" id="cmpSpin">Rendering…</span>
+        <div class="cmp-btns"><button type="button" class="small ghost" id="cmpFav" hidden>★ Make favourite</button>
+          <button type="button" class="small" id="cmpOpen">Open in editor</button></div>
+      </div>
+      <div class="cmp-strip" id="cmpStrip" role="radiogroup" aria-label="Look"></div>
+    </div>
+    <div id="cmpEmpty"></div>
   </section>
 
   <!-- LUTS -->
@@ -301,6 +311,7 @@
     <div class="modal" id="lutDlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
       <div class="panel dlg">
         <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="ghost small" id="dlgClose" aria-label="Close">✕</button></div>
+        <p class="hint log-hint" id="dlgNoPhoto" hidden></p>
         <div class="dlg-controls">
           <label class="field-label" for="dlgInput">This LUT expects</label>
           <select id="dlgInput">
@@ -473,7 +484,8 @@ const DEF = {lut: null, strength: null, exposure: 0, temp: 0, tint: 0, denoise: 
   halation: {strength: 0, size: 30, threshold: 70, hue: 30}, bloom: {strength: 0, size: 40},
   grain: {strength: 0, size: 30, softness: 40, colour: 0}, vignette: 0,
   border: {top: 0, bottom: 0, left: 0, right: 0, unit: 'pct', link: 'all', color: '#ffffff', line: 0,
-           line_color: '#1a1a1a', radius: 0, format: 'free', orient: 'auto'}};
+           line_color: '#1a1a1a', radius: 0, outer_radius: 0,
+           corner_bg: '#000000', format: 'free', orient: 'auto'}};
 const clone = o => JSON.parse(JSON.stringify(o));
 // Complete settings in a fixed key order (old flat params: grain number = grain strength).
 function norm(s) {
@@ -519,16 +531,16 @@ const PFINISHES = [['Clean', {grain: 0, vignette: 0}], ['Subtle', {grain: 15, vi
   ['Disposable', {grain: 45, vignette: 40}]];
 const GLOWS = [['Off', 0, 0], ['Halation', 35, 0], ['Bloom', 0, 30], ['Both', 35, 25]];
 const BPRESETS = [
-  ['None', {top: 0, bottom: 0, left: 0, right: 0, line: 0, radius: 0, link: 'all'}],
-  ['Thin white', {top: 2, bottom: 2, left: 2, right: 2, color: '#ffffff', line: 0, radius: 0, link: 'all'}],
-  ['Classic print', {top: 6, bottom: 6, left: 6, right: 6, color: '#f3ead8', line: 0.25, line_color: '#2b2520', radius: 0, link: 'all'}],
-  ['Instant photo', {top: 6, bottom: 24, left: 6, right: 6, color: '#f6f3ec', line: 0, radius: 0, link: 'none'}],
-  ['Black film edge', {top: 3, bottom: 3, left: 3, right: 3, color: '#0d0b0a', line: 0, radius: 1.2, link: 'all'}],
+  ['None', {top: 0, bottom: 0, left: 0, right: 0, line: 0, radius: 0, outer_radius: 0, link: 'all'}],
+  ['Thin white', {top: 2, bottom: 2, left: 2, right: 2, color: '#ffffff', line: 0, radius: 0, outer_radius: 0, link: 'all'}],
+  ['Classic print', {top: 6, bottom: 6, left: 6, right: 6, color: '#f3ead8', line: 0.25, line_color: '#2b2520', radius: 0, outer_radius: 0, link: 'all'}],
+  ['Instant photo', {top: 6, bottom: 24, left: 6, right: 6, color: '#f6f3ec', line: 0, radius: 0, outer_radius: 0, link: 'none'}],
+  ['Black film edge', {top: 3, bottom: 3, left: 3, right: 3, color: '#0d0b0a', line: 0, radius: 1.2, outer_radius: 0, link: 'all'}],
 ];
 const SWATCHES = [['White', '#ffffff'], ['Warm cream', '#f3ead8'], ['Black', '#0d0b0a']];
 
 let state = {luts: [], recipes: [], favorite: null, favRecipe: null, favParams: ZERO(), assets: [], selected: new Set(),
-             current: null, s: norm({}), recipeId: null, photo: null};
+             current: null, s: norm({}), recipeId: null, photo: null, manualAlbum: 'To Be Processed (Manual)'};
 // Video editor defaults = the favourite recipe's video-capable settings.
 const dv = k => +(state.favParams[k] || 0);
 const sameParams = (a, b) => SLIDERS.every(([k]) => +(a[k] || 0) === +(b[k] || 0));
@@ -550,7 +562,7 @@ document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () =>
   showMore(false);
   if (b.dataset.tab !== 'manual' && $('#editor').style.display !== 'none') closeEditor();
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
-  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, recipes: openRecipesPage})[b.dataset.tab]?.();
+  ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, recipes: openRecipesPage, compare: openCompare})[b.dataset.tab]?.();
 });
 function showMore(on) {
   $('#moreSheet').hidden = !on; $('#navMore').setAttribute('aria-expanded', on);
@@ -571,11 +583,15 @@ document.addEventListener('click', e => { if (!$('#moreSheet').hidden && !e.targ
 })();
 const goTab = t => document.querySelector(`nav button[data-tab="${t}"]`).click();
 
+// ---------- "add a photo" message for everything that needs a sample photo ----------
+const noPhotoMsg = what => `There is no photo in the manual album yet. Add one to "${state.manualAlbum}" in Immich ${what}, then come back here.`;
+const noPhotoBox = what => `<div class="empty"><b>Add a photo to see this</b>${esc(noPhotoMsg(what))}</div>`;
+
 // ---------- status ----------
 async function loadStatus() {
   const s = await api('/api/status');
   $('#version').textContent = 'v' + s.version;
-  $('#manualName').textContent = s.manual_album;
+  $('#manualName').textContent = s.manual_album; state.manualAlbum = s.manual_album;
   $('#autoName').textContent = s.auto_album;
   $('#videoAlbumName').textContent = s.manual_album;
   $('#autoNameV').textContent = s.auto_album;
@@ -737,7 +753,7 @@ $('#lutUpload').onclick = e => busy(e.currentTarget, async () => {
 const dlg = {id: null, evs: null, timer: null, seq: 0, evTouched: false, strTouched: false};
 async function openLutDlg(id, mode) {
   const l = lutInfo(id); if (!l.id) return;
-  if (!state.assets.length) { try { await loadManual(); } catch {} }
+  try { await loadManual(); } catch {}  // fresh: processed photos leave the album
   Object.assign(dlg, {id, evs: null, evTouched: false, strTouched: false, l});
   $('#dlgTitle').textContent = l.name;
   $('#dlgInput').value = mode || l.input || 'normal';
@@ -747,6 +763,8 @@ async function openLutDlg(id, mode) {
     .slice(0, 40).map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '<option value="">Test chart</option>';
   const cur = state.current && state.assets.some(a => a.id === state.current) ? state.current : null;
   $('#dlgAsset').value = [keep, cur].find(v => v && state.assets.some(a => a.id === v)) ?? $('#dlgAsset').options[0].value;
+  $('#dlgNoPhoto').hidden = state.assets.length > 0;
+  $('#dlgNoPhoto').textContent = noPhotoMsg('to preview this LUT on your own picture') + ' Until then the preview uses a test chart.';
   $('#dlgEv').value = l.ev || 0; $('#dlgStr').value = l.strength ?? 100;
   $('#dlgMsg').textContent = '';
   $('#lutDlg').hidden = false; document.body.classList.add('modal-open');
@@ -977,16 +995,26 @@ $('#bSwatches').innerHTML = SWATCHES.map(([n, c]) => `<button type="button" clas
 $('#bSides').innerHTML = SIDES.map(k => `<div class="bside"><label for="b_${k}">${SIDE_LABEL[k]}</label>
   <input type="range" id="b_${k}" min="0" max="1000" step="1" value="0">
   <input type="number" id="bn_${k}" min="0" step="0.1" inputmode="decimal" aria-label="${SIDE_LABEL[k]} size"><span class="unit" data-unitlbl></span></div>`).join('');
-$('#bExtras').innerHTML = [['line', 'Inner line'], ['radius', 'Rounded corners']].map(([k, label]) => `<div class="bside">
+// Every size field of the border (all use the current unit)
+const CORNERS = [['radius', 'Photo corners', 'The corners of the photo itself'], ['outer_radius', 'Outer corners', 'The corners of the whole finished picture']];
+const BNUM = [...SIDES, 'line', ...CORNERS.map(([k]) => k)];
+const isSize = k => BNUM.includes(k);
+const bRow = (k, label, aria) => `<div class="bside" id="bRow_${k}">
   <label for="b_${k}">${label}</label><input type="range" id="b_${k}" min="0" max="1000" step="1" value="0">
-  <input type="number" id="bn_${k}" min="0" step="0.05" inputmode="decimal" aria-label="${label}"><span class="unit" data-unitlbl></span>
-  ${k === 'line' ? '<input type="color" id="b_line_color" value="#1a1a1a" aria-label="Line colour">' : ''}</div>`).join('');
+  <input type="number" id="bn_${k}" min="0" step="0.05" inputmode="decimal" aria-label="${aria}"><span class="unit" data-unitlbl></span>
+  ${k === 'line' ? '<input type="color" id="b_line_color" value="#1a1a1a" aria-label="Line colour">' : ''}</div>`;
+$('#bExtras').innerHTML = bRow('line', 'Inner line', 'Inner line') + CORNERS.map(([k, label, title]) => `<div class="b-corner">
+  <span class="field-label" title="${title}">${label}</span>
+  <div class="seg" data-corner="${k}" role="group" aria-label="${label}"><button type="button" data-round="0">Square</button><button type="button" data-round="1">Round</button></div></div>
+  ${bRow(k, 'Radius', label + ' radius')}`).join('') + `<div class="b-colour" id="bCornerBg">
+  <label class="field-label" for="b_corner_bg">Behind round corners</label><input type="color" id="b_corner_bg" value="#000000">
+  ${SWATCHES.map(([n, c]) => `<button type="button" class="swatch" data-cswatch="${c}" title="${n}" style="--c:${c}"><span class="sr-only">${n}</span></button>`).join('')}</div>`;
 // photo short edge in full-size pixels (from the preview), for px <-> % and the slider range
 const shortPx = () => state.photo ? Math.min(state.photo.w, state.photo.h) : 3000;
 // limits per field in the current unit; sliders are quadratic so small borders are easy to set
 function bMax(k) {
   const pct = state.s.border.unit === 'pct';
-  const m = k === 'line' ? 10 : k === 'radius' ? 50 : 100;
+  const m = k === 'line' ? 10 : k.endsWith('radius') ? 50 : 100;
   return pct ? m : Math.round(m / 100 * shortPx());
 }
 const toSlider = (k, v) => Math.round(1000 * Math.sqrt(Math.min(1, v / bMax(k))));
@@ -999,7 +1027,7 @@ function setSide(k, v) {
 }
 function showBorder() {
   const b = state.s.border, pct = b.unit === 'pct', base_b = base().border;
-  [...SIDES, 'line', 'radius'].forEach(k => {
+  BNUM.forEach(k => {
     $('#b_' + k).value = toSlider(k, b[k]); paintRange($('#b_' + k));
     const n = $('#bn_' + k); if (document.activeElement !== n) n.value = b[k];
     n.step = pct ? (k === 'line' ? 0.05 : 0.1) : 1; n.max = bMax(k);
@@ -1008,18 +1036,24 @@ function showBorder() {
   document.querySelectorAll('[data-unitlbl]').forEach(s => s.textContent = pct ? '%' : 'px');
   document.querySelectorAll('#bLink [data-link]').forEach(x => x.classList.toggle('on', x.dataset.link === b.link));
   document.querySelectorAll('#bUnit [data-unit]').forEach(x => x.classList.toggle('on', x.dataset.unit === b.unit));
-  $('#b_color').value = b.color; $('#b_line_color').value = b.line_color;
+  $('#b_color').value = b.color; $('#b_line_color').value = b.line_color; $('#b_corner_bg').value = b.corner_bg;
+  CORNERS.forEach(([k]) => { const round = b[k] > 0; $('#bRow_' + k).hidden = !round;
+    document.querySelectorAll(`[data-corner="${k}"] [data-round]`).forEach(x => x.classList.toggle('on', (x.dataset.round === '1') === round)); });
+  // the colour behind the corners shows on the outer corners, or on the photo's when nothing is around it
+  const noFrame = SIDES.every(k => !b[k]) && !b.line && b.format === 'free';
+  $('#bCornerBg').hidden = !(b.outer_radius > 0 || (noFrame && b.radius > 0));
+  document.querySelectorAll('[data-cswatch]').forEach(x => x.classList.toggle('on', x.dataset.cswatch === b.corner_bg));
   document.querySelectorAll('[data-swatch]').forEach(x => x.classList.toggle('on', x.dataset.swatch === b.color));
   $('#b_format').value = b.format; $('#b_orient').value = b.orient; $('#b_orient').hidden = b.format === 'free' || b.format === '1:1';
   document.querySelectorAll('[data-bpreset]').forEach(x => {
     const p = BPRESETS.find(([n]) => n === x.dataset.bpreset)[1];
-    x.classList.toggle('on', Object.entries(p).every(([k, v]) => k === 'link' || (SIDES.includes(k) || k === 'line' || k === 'radius' ? Math.abs(toPct(k, b[k]) - v) < 0.051 : b[k] === v)));
+    x.classList.toggle('on', Object.entries(p).every(([k, v]) => k === 'link' || (isSize(k) ? Math.abs(toPct(k, b[k]) - v) < 0.051 : b[k] === v)));
   });
   showFinal();
 }
 const toPct = (k, v) => state.s.border.unit === 'pct' ? v : v / shortPx() * 100;
 const fromPct = v => state.s.border.unit === 'pct' ? v : Math.round(v / 100 * shortPx());
-[...SIDES, 'line', 'radius'].forEach(k => {
+BNUM.forEach(k => {
   $('#b_' + k).oninput = e => { const v = fromSlider(k, +e.target.value); if (SIDES.includes(k)) setSide(k, v); else state.s.border[k] = v; afterChange(); };
   $('#bn_' + k).oninput = e => { if (e.target.value === '') return; const v = +e.target.value;
     if (SIDES.includes(k)) setSide(k, v); else state.s.border[k] = Math.max(0, Math.min(bMax(k), v)); afterChange(); };
@@ -1033,17 +1067,25 @@ document.querySelectorAll('#bLink [data-link]').forEach(x => x.onclick = () => {
 document.querySelectorAll('#bUnit [data-unit]').forEach(x => x.onclick = () => {
   const b = state.s.border, to = x.dataset.unit; if (b.unit === to) return;
   const sp = shortPx();
-  [...SIDES, 'line', 'radius'].forEach(k => b[k] = to === 'px' ? Math.round(b[k] / 100 * sp) : Math.round(b[k] / sp * 1000) / 10);
+  BNUM.forEach(k => b[k] = to === 'px' ? Math.round(b[k] / 100 * sp) : Math.round(b[k] / sp * 1000) / 10);
   b.unit = to; afterChange(0);
 });
 document.querySelectorAll('[data-bpreset]').forEach(x => x.onclick = () => {
   const p = BPRESETS.find(([n]) => n === x.dataset.bpreset)[1], b = state.s.border;
-  Object.entries(p).forEach(([k, v]) => b[k] = SIDES.includes(k) || k === 'line' || k === 'radius' ? fromPct(v) : v);
+  Object.entries(p).forEach(([k, v]) => b[k] = isSize(k) ? fromPct(v) : v);
   afterChange(0);
 });
 document.querySelectorAll('[data-swatch]').forEach(x => x.onclick = () => { state.s.border.color = x.dataset.swatch; afterChange(); });
 $('#b_color').oninput = e => { state.s.border.color = e.target.value; afterChange(); };
 $('#b_line_color').oninput = e => { state.s.border.line_color = e.target.value; afterChange(); };
+$('#b_corner_bg').oninput = e => { state.s.border.corner_bg = e.target.value; afterChange(); };
+document.querySelectorAll('[data-cswatch]').forEach(x => x.onclick = () => { state.s.border.corner_bg = x.dataset.cswatch; afterChange(); });
+// Square / Round: round starts at 2 % of the short edge, square is radius 0
+document.querySelectorAll('[data-corner] [data-round]').forEach(x => x.onclick = () => {
+  const k = x.parentElement.dataset.corner, b = state.s.border, round = x.dataset.round === '1';
+  if (round === b[k] > 0) return;
+  b[k] = round ? fromPct(2) : 0; afterChange(0);
+});
 $('#b_format').onchange = e => { state.s.border.format = e.target.value; afterChange(0); };
 $('#b_orient').onchange = e => { state.s.border.orient = e.target.value; afterChange(0); };
 function showFinal() {
@@ -1311,22 +1353,98 @@ async function startProcess(btn, ids) {
 $('#processOne').onclick = e => state.current && startProcess(e.currentTarget, [state.current]);
 $('#processSelected').onclick = e => startProcess(e.currentTarget, [...state.selected]);
 
-// ---------- compare grid ----------
-let cmpMode = 'luts';
+// ---------- compare looks: one big photo, a strip of every look below ----------
+const cmp = {mode: 'luts', photo: null, look: null, seq: 0, beforeUrl: null};
+function cmpLooks() {
+  const looks = cmp.mode === 'luts'
+    ? state.luts.map(l => ({id: l.id, name: l.name, fav: l.id === state.favorite, s: {...state.s, lut: l.id, strength: lutStrength(l.id)}}))
+    : state.recipes.map(r => ({id: r.id, name: r.name, fav: !!r.favorite, missing: r.lut_missing, s: r.settings, recipe: r}));
+  return [{id: '', name: 'Original', before: true}, ...looks];
+}
+async function openCompare() {
+  if (!state.luts.length) await loadLuts();
+  if (!state.recipes.length) await loadRecipes();
+  await loadManual();
+  const photos = state.assets.slice(0, 40);
+  const has = photos.length > 0;
+  $('#cmpView').hidden = !has; $('#cmpPhotos').hidden = !has; $('#cmpNote').hidden = !has;
+  $('#cmpEmpty').innerHTML = has ? '' : noPhotoBox('to compare looks');
+  if (!has) return;
+  if (!photos.some(a => a.id === cmp.photo)) cmp.photo = (photos.find(a => a.id === state.current) || photos.find(a => state.selected.has(a.id)) || photos[0]).id;
+  $('#cmpPhotos').innerHTML = '<span class="t">Photo</span>' + photos.map(a => `<button type="button" role="radio" class="cmp-chip ${a.id === cmp.photo ? 'on' : ''}"
+    aria-checked="${a.id === cmp.photo}" data-cphoto="${esc(a.id)}" title="${esc(a.name)}"><img loading="lazy" src="/api/thumb/${esc(a.id)}" alt="${esc(a.name)}"></button>`).join('');
+  document.querySelectorAll('[data-cphoto]').forEach(b => b.onclick = () => { cmp.photo = b.dataset.cphoto;
+    document.querySelectorAll('[data-cphoto]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
+    cmpStrip(); cmpShow(); });
+  cmpStrip(); cmpShow();
+}
+function cmpStrip() {
+  const looks = cmpLooks();
+  if (!looks.some(l => l.id === cmp.look)) cmp.look = (looks.find(l => l.fav) || looks[1] || looks[0]).id;
+  $('#cmpStrip').innerHTML = looks.map(l => `<button type="button" role="radio" class="cmp-look ${l.id === cmp.look ? 'on' : ''}" aria-checked="${l.id === cmp.look}"
+    data-clook="${esc(l.id)}"><span class="ph"><img loading="lazy" src="${previewUrl(cmp.photo, 300, l.s, l.before)}" alt=""></span>
+    <span class="n">${l.fav ? '<span class="fv" aria-label="favourite">★</span> ' : ''}${esc(l.name)}</span></button>`).join('');
+  document.querySelectorAll('[data-clook]').forEach(b => b.onclick = () => { cmp.look = b.dataset.clook; cmpMark(); cmpShow(); });
+}
+function cmpMark() {
+  document.querySelectorAll('[data-clook]').forEach(x => { const on = x.dataset.clook === cmp.look; x.classList.toggle('on', on); x.setAttribute('aria-checked', on);
+    if (on) x.scrollIntoView({block: 'nearest', inline: 'nearest'}); });
+}
+async function cmpLoad(url) {
+  const seq = ++cmp.seq, sp = $('#cmpSpin');
+  sp.textContent = 'Rendering…'; sp.style.color = ''; sp.style.display = 'block';
+  try {
+    const r = await fetch(url);
+    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail } catch {} throw new Error(m); }
+    const u = URL.createObjectURL(await r.blob());
+    if (seq !== cmp.seq) return URL.revokeObjectURL(u);
+    return u;
+  } catch (e) { if (seq === cmp.seq) { sp.textContent = 'Preview failed: ' + e.message; sp.style.color = 'var(--bad)'; } throw e; }
+}
+async function cmpShow() {
+  const l = cmpLooks().find(x => x.id === cmp.look), img = $('#cmpBig');
+  cmp.name = (l.fav ? '★ ' : '') + esc(l.name) + (l.missing ? ' · LUT missing' : '');
+  $('#cmpName').innerHTML = cmp.name;
+  $('#cmpOpen').disabled = !!l.before;
+  $('#cmpFav').hidden = !l.recipe || l.fav;
+  $('#cmpHold').hidden = !!l.before;
+  if (cmp.beforeUrl) { URL.revokeObjectURL(cmp.beforeUrl); cmp.beforeUrl = null; }
+  try {
+    const u = await cmpLoad(previewUrl(cmp.photo, 1200, l.s, l.before)); if (!u) return;
+    if (img.dataset.obj) URL.revokeObjectURL(img.dataset.obj);
+    img.dataset.obj = u; img.src = u; $('#cmpSpin').style.display = 'none';
+  } catch {}
+}
+// Hold the picture: the original (with the same border, so only the look changes)
+async function cmpBefore(on) {
+  const l = cmpLooks().find(x => x.id === cmp.look), img = $('#cmpBig');
+  if (!l || l.before) return;
+  if (!on) { if (img.dataset.obj) img.src = img.dataset.obj; $('#cmpName').classList.remove('orig'); $('#cmpName').innerHTML = cmp.name; return; }
+  $('#cmpName').classList.add('orig'); $('#cmpName').textContent = 'Original';
+  try { if (!cmp.beforeUrl) { const r = await fetch(previewUrl(cmp.photo, 1200, {border: norm(l.s).border}, true)); cmp.beforeUrl = URL.createObjectURL(await r.blob()); }
+    if ($('#cmpName').classList.contains('orig')) img.src = cmp.beforeUrl; } catch {}
+}
+$('#cmpStage').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); cmpBefore(true); });
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('#cmpStage').addEventListener(ev, () => cmpBefore(false)));
+$('#cmpStage').addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('keydown', e => {
+  if (!$('#compare').classList.contains('active') || $('#cmpView').hidden || !['ArrowLeft', 'ArrowRight'].includes(e.key)
+      || e.target.closest('input, select, textarea')) return;
+  const looks = cmpLooks(), i = looks.findIndex(l => l.id === cmp.look);
+  const n = looks[Math.max(0, Math.min(looks.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))];
+  if (n && n.id !== cmp.look) { e.preventDefault(); cmp.look = n.id; cmpMark(); cmpShow(); }
+});
 document.querySelectorAll('#cmpMode [data-cmp]').forEach(b => b.onclick = () => {
-  cmpMode = b.dataset.cmp; document.querySelectorAll('#cmpMode [data-cmp]').forEach(x => x.classList.toggle('on', x === b)); $('#runCompare').click(); });
-$('#runCompare').onclick = async () => {
-  if (!state.assets.length) await loadManual();
-  const ids = state.selected.size ? [...state.selected].slice(0, 6) : state.assets.slice(0, 4).map(a => a.id);
-  if (!ids.length) { $('#cmpOut').innerHTML = '<div class="empty"><b>No pictures to compare</b>Add pictures to the manual album first.</div>'; return; }
-  const rows = [{id: '', name: 'Original (neutral)', before: true},
-    ...(cmpMode === 'luts' ? state.luts.map(l => ({id: l.id, name: l.name, s: {...state.s, lut: l.id, strength: lutStrength(l.id)}}))
-      : state.recipes.map(r => ({id: r.id, name: r.name, s: r.settings, recipe: r})))];
-  $('#cmpOut').innerHTML = `<table>${rows.map(l => `<tr class="${l.recipe?.favorite ? 'fav' : ''}">
-    <td class="name">${esc(l.name)}${l.recipe ? ` <button class="star ${l.recipe.favorite ? 'on' : ''}" data-cfav="${esc(l.id)}" title="Make this the favourite recipe">★</button>` : ''}
-      ${l.recipe?.lut_missing ? '<span class="pill bad">LUT missing</span>' : ''}</td>
-    ${ids.map(id => `<td><img loading="lazy" src="${previewUrl(id, 440, l.s, l.before)}" alt=""></td>`).join('')}</tr>`).join('')}</table>`;
-  document.querySelectorAll('[data-cfav]').forEach(b => b.onclick = async () => { await setFavRecipe(b.dataset.cfav); $('#runCompare').click(); });
+  cmp.mode = b.dataset.cmp; document.querySelectorAll('#cmpMode [data-cmp]').forEach(x => x.classList.toggle('on', x === b));
+  if (!$('#cmpView').hidden) { cmpStrip(); cmpShow(); } });
+$('#cmpFav').onclick = e => busy(e.currentTarget, async () => { await setFavRecipe(cmp.look); cmpStrip(); cmpShow(); });
+$('#cmpOpen').onclick = () => {
+  const l = cmpLooks().find(x => x.id === cmp.look); if (!l || l.before) return;
+  if (l.recipe) {
+    if (state.recipeId !== l.id && !same(state.s, base()) && !confirm('Replace your unsaved editor changes with this recipe?')) return;
+    useRecipe(l.id);
+  } else { state.s.lut = l.id; state.s.strength = lutStrength(l.id); }
+  goTab('manual'); openEditor(cmp.photo);
 };
 
 // ---------- history ----------
@@ -1589,7 +1707,7 @@ async function openRecipesPage() {
   if (!state.assets.length) await loadManual();
   await loadRecipes();
   const a = recSample();
-  $('#recPrevNote').textContent = a ? `Previews on ${a.name}.` : 'Put a picture in the manual album to see previews here.';
+  $('#recPrevNote').textContent = a ? `Previews on ${a.name}.` : noPhotoMsg('to see previews of your recipes');
   $('#recGrid').innerHTML = state.recipes.length ? state.recipes.map(r => `<div class="panel rec ${r.favorite ? 'fav' : ''}">
       <div class="rec-ph">${a ? `<img loading="lazy" src="${previewUrl(a.id, 520, r.settings)}" alt="">` : ''}</div>
       <div class="rec-body"><div class="rec-title"><button class="star ${r.favorite ? 'on' : ''}" data-rfav="${esc(r.id)}"
@@ -1606,7 +1724,7 @@ async function openRecipesPage() {
   document.querySelectorAll('[data-redit]').forEach(b => b.onclick = () => {
     if (state.recipeId !== b.dataset.redit && !same(state.s, base()) && !confirm('Replace your unsaved editor changes with this recipe?')) return;
     useRecipe(b.dataset.redit); goTab('manual');
-    const a = recSample(); if (a) openEditor(a.id); else toast('Add a picture to the manual album to edit with a preview.');
+    const a = recSample(); if (a) openEditor(a.id); else toast(noPhotoMsg('to edit with a preview'));
   });
   document.querySelectorAll('[data-rren]').forEach(b => b.onclick = () => {
     const name = prompt('New name', R(b.dataset.rren).name); if (!name) return;

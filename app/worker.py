@@ -72,7 +72,8 @@ def require_input(asset_id, albums=("auto", "manual"), fresh=False):
             scope = input_scope(fresh=True)
         if not any(asset_id in scope[a] for a in albums):
             db.log(f"Refused access to {asset_id}: not in the input album(s)", "warning")
-            raise OutOfScope("This picture is not in a LUT Studio input album")
+            raise OutOfScope(f"This photo is no longer in '{config.MANUAL_ALBUM}' or '{config.AUTO_ALBUM}' "
+                             "(finished photos leave it). Add a photo to the manual album in Immich and reload.")
 
 
 def thumbnail(asset_id, size):

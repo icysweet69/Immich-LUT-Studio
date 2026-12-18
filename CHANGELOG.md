@@ -2,6 +2,27 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.11.0] - 2026-12-18
+
+### Added
+- **Square or round corners, for the photo and for the whole picture.** The Border tab has **Photo corners** and
+  **Outer corners**, each Square (the default) or Round with its own radius. Round outer corners sit on a
+  **Behind round corners** colour (black by default, since a JPEG has no transparency); so do round photo corners
+  when there is no border. The old "Rounded corners" slider is now Photo corners › Round; saved recipes keep their
+  radius.
+
+### Changed
+- **Compare looks redesigned**: one photo large, a row of your photos above it and a strip of every look (LUTs or
+  recipes) below. Tap a look to see it big, hold the picture for the original, ← / → step through the looks.
+  **Open in editor** opens the photo with that look; **★ Make favourite** for recipes. It renders as soon as the
+  page opens (no more "Render grid" button).
+- **The preview shows exactly what the file will look like**: the editor preview, 100 % view, LUT dialog, recipe
+  and set previews no longer round off the picture's corners in the browser.
+- **Clear message when there is no photo to preview on**: the Compare page, the Recipes page, the LUT settings
+  dialog (which falls back to a test chart) and the editor now say to add a photo to the manual album in Immich.
+  A preview of a photo that has meanwhile left the input albums says the same instead of "not in a LUT Studio input
+  album". The LUT dialog always reloads the album, so finished photos no longer show up there.
+
 ## [0.10.0] - 2026-12-18
 
 ### Changed
