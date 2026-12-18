@@ -252,6 +252,29 @@ def test_recipes_crud_and_lut_warning(app):
     assert c.delete("/api/luts/user:mine.cube").json()["ok"]
 
 
+def test_delete_and_restore_builtin_lut(app):
+    """0.10.0: built-in LUTs can be deleted (hidden) and restored; recipes see them as missing meanwhile."""
+    c, fake, main = app
+    lid = "builtin:Sunset Fade.cube"
+    r = c.post("/api/recipes", json={"name": "Uses sunset", "settings": {"lut": lid}}).json()
+    res = c.delete("/api/luts/" + lid)
+    assert res.status_code == 409 and "Uses sunset" in res.json()["detail"]
+    assert c.delete("/api/luts/" + lid + "?force=1").json()["ok"]
+    assert lid not in [l["id"] for l in c.get("/api/luts").json()]
+    assert c.get("/api/luts/deleted").json() == [{"id": lid, "name": "Sunset Fade"}]
+    assert next(x for x in c.get("/api/recipes").json() if x["id"] == r["id"])["lut_missing"]
+    assert os.path.isfile(os.path.join(os.environ["BUILTIN_LUT_DIR"], "Sunset Fade.cube"))  # file kept
+    assert c.post("/api/luts/restore", json={"id": lid}).json()["ok"]
+    assert lid in [l["id"] for l in c.get("/api/luts").json()]
+    assert not next(x for x in c.get("/api/recipes").json() if x["id"] == r["id"])["lut_missing"]
+    c.delete("/api/luts/" + lid + "?force=1"); c.delete("/api/luts/builtin:Warm Mono 400.cube")
+    assert len(c.get("/api/luts/deleted").json()) == 2
+    c.post("/api/luts/restore", json={})
+    assert c.get("/api/luts/deleted").json() == []
+    assert c.post("/api/luts/restore", json={"id": "builtin:../x.cube"}).status_code == 400
+    c.delete(f"/api/recipes/{r['id']}")
+
+
 def test_favourite_missing_lut_stops_auto(app):
     c, fake, main = app
     luts.save_upload("gone.cube", open(os.path.join(os.environ["BUILTIN_LUT_DIR"], "Golden Hour 200.cube"), "rb").read())

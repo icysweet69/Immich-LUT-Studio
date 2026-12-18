@@ -597,11 +597,31 @@ def lut_delete(lut_id: str, force: bool = False):
         names = ", ".join(f"'{r['name']}'" + (" (the favourite)" if r["id"] == fav else "") for r in users)
         raise HTTPException(409, f"Used by recipe {names}")
     try:
-        luts.delete_user(lut_id)
+        luts.delete(lut_id)
     except (ValueError, FileNotFoundError) as e:
         raise HTTPException(400, str(e))
     db.log(f"LUT '{lut_id.split(':', 1)[-1]}' deleted"
            + (f"; recipes still naming it: {', '.join(r['name'] for r in users)}" if users else ""))
+    return {"ok": True}
+
+
+@app.get("/api/luts/deleted")
+def luts_deleted():
+    """Built-in LUTs that were deleted and can be restored."""
+    return luts.deleted_builtins()
+
+
+class LutRestore(BaseModel):
+    id: str | None = None  # None = restore every deleted built-in LUT
+
+
+@app.post("/api/luts/restore")
+def luts_restore(body: LutRestore):
+    try:
+        luts.restore_builtins(body.id)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(400, str(e))
+    db.log("Built-in LUTs restored: " + (body.id.split(":", 1)[-1] if body.id else "all"))
     return {"ok": True}
 
 

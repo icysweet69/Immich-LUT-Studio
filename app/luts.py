@@ -66,15 +66,30 @@ def load_hald(path):
     return Lut(arr.reshape(size, size, size, 3))
 
 
-def _path_for(lut_id):
+# Built-in LUTs come with the image and are regenerated on every update, so "deleting" one
+# only hides it (settings key "hidden_builtin_luts"); it can be restored on the LUTs page.
+HIDDEN_KEY = "hidden_builtin_luts"
+
+
+def hidden_builtins():
+    try:
+        return set(db.get_setting(HIDDEN_KEY, []) or [])
+    except Exception:  # no database yet (e.g. rendering before init): nothing is hidden
+        return set()
+
+
+def _path_for(lut_id, allow_hidden=False):
     source, _, name = lut_id.partition(":")
     base = config.BUILTIN_LUT_DIR if source == "builtin" else config.USER_LUT_DIR
     if source not in ("builtin", "user") or not name or name != os.path.basename(name):
         raise ValueError("Unknown LUT")
     try:
-        return config.safe_join(base, name)
+        path = config.safe_join(base, name)
     except ValueError:
         raise ValueError("Unknown LUT")
+    if source == "builtin" and not allow_hidden and name in hidden_builtins():
+        raise FileNotFoundError(f"Built-in LUT '{name}' was deleted")
+    return path
 
 
 def load(lut_id):
@@ -255,8 +270,9 @@ def list_luts():
     for source, folder in (("builtin", config.BUILTIN_LUT_DIR), ("user", config.USER_LUT_DIR)):
         if not os.path.isdir(folder):
             continue
+        hidden = hidden_builtins() if source == "builtin" else set()
         for name in sorted(os.listdir(folder)):
-            if name.lower().endswith((".cube", ".png")):
+            if name.lower().endswith((".cube", ".png")) and name not in hidden:
                 lut_id = f"{source}:{name}"
                 m = get_meta(lut_id)
                 out.append({
@@ -342,14 +358,38 @@ def _readable(path):
         return False
 
 
-def delete_user(lut_id):
-    if not lut_id.startswith("user:"):
-        raise ValueError("Built-in LUTs cannot be deleted")
+def delete(lut_id):
+    """Uploaded LUTs are removed from disk; built-in ones are hidden (see restore_builtins)."""
     path = _path_for(lut_id)
-    os.remove(path)
-    orig = _orig_path(os.path.basename(path))
-    if os.path.isfile(orig):
-        os.remove(orig)
+    if lut_id.startswith("builtin:"):
+        if not os.path.isfile(path):
+            raise FileNotFoundError("Unknown LUT")
+        db.set_setting(HIDDEN_KEY, sorted(hidden_builtins() | {os.path.basename(path)}))
+        with _cache_lock:
+            _cache.pop(lut_id, None)
+    else:
+        os.remove(path)
+        orig = _orig_path(os.path.basename(path))
+        if os.path.isfile(orig):
+            os.remove(orig)
     drop_meta(lut_id)
     if db.get_setting("favorite_lut") == lut_id:
         db.set_setting("favorite_lut", None)
+
+
+def deleted_builtins():
+    """Built-in LUTs that were deleted and can be restored, as list_luts-like entries."""
+    folder = config.BUILTIN_LUT_DIR
+    present = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+    return [{"id": f"builtin:{n}", "name": os.path.splitext(n)[0]} for n in sorted(hidden_builtins() & present)]
+
+
+def restore_builtins(lut_id=None):
+    """Bring back one deleted built-in LUT, or all of them when lut_id is None."""
+    if lut_id is None:
+        db.set_setting(HIDDEN_KEY, [])
+        return
+    _path_for(lut_id, allow_hidden=True)  # validates the id
+    if not lut_id.startswith("builtin:"):
+        raise ValueError("Only built-in LUTs can be restored")
+    db.set_setting(HIDDEN_KEY, sorted(hidden_builtins() - {lut_id.split(":", 1)[1]}))

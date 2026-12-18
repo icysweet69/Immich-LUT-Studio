@@ -17,15 +17,24 @@
       <rect width="32" height="32" rx="8" fill="url(#bg)"/><circle cx="16" cy="16" r="7" fill="none" stroke="#1d1208" stroke-width="2.5"/>
       <circle cx="16" cy="16" r="2.5" fill="#1d1208"/></svg>
     LUT Studio <span class="ver" id="version"></span></h1>
-  <nav>
-    <button data-tab="manual" class="active">Manual</button>
-    <button data-tab="video">Video</button>
-    <button data-tab="recipes">Recipes</button>
-    <button data-tab="compare">Compare</button>
-    <button data-tab="luts">LUTs</button>
-    <button data-tab="history">History</button>
-    <button data-tab="activity">Activity</button>
+  <nav aria-label="Pages">
+    <div class="nav-group">Edit</div>
+    <button data-tab="manual" class="active"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z M4 15l4-4 4 4 3-3 5 5"/></g></svg><span>Photos</span></button>
+    <button data-tab="video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11v12H4z M15 10l5-3v10l-5-3"/></g></svg><span>Videos</span></button>
+    <div class="nav-group">Looks</div>
+    <button data-tab="recipes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></g></svg><span>Recipes</span></button>
+    <button data-tab="compare"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></g></svg><span>Compare</span></button>
+    <button data-tab="luts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.4-2.2-.6-1.2.2-2.8 1.8-2.8H18a3 3 0 0 0 3-3 9 9 0 0 0-9-10z M7.5 11.5h.01 M10 7.5h.01 M15 7.5h.01"/></g></svg><span>LUTs</span></button>
+    <div class="nav-group">Log</div>
+    <button data-tab="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5 M4 4v4.5h4.5 M12 8v4l3 2"/></g></svg><span>History</span></button>
+    <button data-tab="activity"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></g></svg><span>Activity</span></button>
+    <button type="button" class="nav-more" id="navMore" aria-haspopup="true" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></g></svg><span>More</span></button>
   </nav>
+  <div class="more-sheet" id="moreSheet" hidden>
+    <button type="button" data-go="compare"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></g></svg>Compare</button>
+    <button type="button" data-go="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5 M4 4v4.5h4.5 M12 8v4l3 2"/></g></svg>History</button>
+    <button type="button" data-go="activity"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></g></svg>Activity</button>
+  </div>
   <div class="hdr-right">
     <span id="statusline"></span>
     <button type="button" class="theme-btn" id="themeBtn" title="Light mode: neutral background for judging colours" aria-label="Switch to light mode">
@@ -45,11 +54,14 @@
         <h2 id="manualName"></h2>
         <p class="muted small">Tap a picture to preview it. Tick pictures to process several at once.</p>
       </div>
-      <div class="actions">
-        <button class="ghost" id="reloadManual">Reload</button>
-        <button class="ghost" id="selectAll">Select all</button>
-        <button id="processSelected" disabled>Process selected</button>
-      </div>
+    </div>
+    <div class="toolbar" id="manualBar">
+      <span class="tb-count"><b id="manualCount"></b> <span class="muted" id="manualSelCount"></span></span>
+      <span class="tb-sp"></span>
+      <label class="tb-size" title="Thumbnail size"><span class="muted small">Size</span><input type="range" class="tile-size" min="140" max="380" step="10" aria-label="Thumbnail size"></label>
+      <button class="ghost small" id="selectAll">Select all</button>
+      <button class="ghost small" id="reloadManual">Reload</button>
+      <button class="small" id="processSelected" disabled>Process selected</button>
     </div>
     <div class="empty" id="manualEmpty" style="display:none"><b>The manual album is empty</b>Add pictures to it in Immich, then press Reload.</div>
     <div class="grid" id="manualGrid"></div>
@@ -58,6 +70,11 @@
       <div class="ed-top">
         <button class="ghost small" id="closeEditor" aria-label="Back to the album">‹ Album</button>
         <span class="ed-name" id="edTopName"></span>
+        <span class="ed-desk">
+          <button type="button" class="ghost small" id="edPrev" title="Previous photo (←)" aria-label="Previous photo">‹</button>
+          <button type="button" class="ghost small" id="edNext" title="Next photo (→)" aria-label="Next photo">›</button>
+          <button type="button" class="ghost small" id="edFull" title="Hide the menu and filmstrip (F)">Full screen</button>
+        </span>
       </div>
       <div class="stage" id="stage">
         <div class="compare" id="compareBox">
@@ -159,10 +176,13 @@
         <h2 id="videoAlbumName"></h2>
         <p class="muted small">Same albums as your photos. Tap a video to set its look, tick several to render them in one go.</p>
       </div>
-      <div class="actions">
-        <button class="ghost" id="reloadVideos">Reload</button>
-        <button id="renderSelected" disabled>Render selected</button>
-      </div>
+    </div>
+    <div class="toolbar" id="videoBar">
+      <span class="tb-count"><b id="videoCount"></b> <span class="muted" id="videoSelCount"></span></span>
+      <span class="tb-sp"></span>
+      <label class="tb-size" title="Thumbnail size"><span class="muted small">Size</span><input type="range" class="tile-size" min="140" max="380" step="10" aria-label="Thumbnail size"></label>
+      <button class="ghost small" id="reloadVideos">Reload</button>
+      <button class="small" id="renderSelected" disabled>Render selected</button>
     </div>
     <label class="toggle-line vauto"><input type="checkbox" class="switch" id="autoVideoToggle">
       <span>Also render videos from <b id="autoNameV"></b> with the ★ look</span></label>
@@ -272,6 +292,11 @@
     </div>
     <div class="table-wrap">
       <table><thead><tr><th>Name</th><th>Source</th><th>Strength</th><th></th></tr></thead><tbody id="lutTable"></tbody></table>
+    </div>
+    <div class="lut-removed" id="lutRemoved" hidden>
+      <span class="muted small">Deleted built-in LUTs:</span>
+      <span class="lut-removed-list" id="lutRemovedList"></span>
+      <button type="button" class="ghost small" id="lutRestoreAll">Restore all</button>
     </div>
     <div class="modal" id="lutDlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
       <div class="panel dlg">
@@ -518,11 +543,32 @@ function paintRange(el) {
 }
 
 // ---------- tabs ----------
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
+const MORE_TABS = ['compare', 'history', 'activity'];  // behind "More" in the phone bottom bar
+document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button[data-tab]').forEach(x => x.classList.toggle('active', x === b));
+  $('#navMore').classList.toggle('active', MORE_TABS.includes(b.dataset.tab));
+  showMore(false);
+  if (b.dataset.tab !== 'manual' && $('#editor').style.display !== 'none') closeEditor();
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
   ({luts: loadLuts, history: loadHistory, activity: loadActivity, video: loadVideos, recipes: openRecipesPage})[b.dataset.tab]?.();
 });
+function showMore(on) {
+  $('#moreSheet').hidden = !on; $('#navMore').setAttribute('aria-expanded', on);
+}
+$('#navMore').onclick = e => { e.stopPropagation(); showMore($('#moreSheet').hidden); };
+document.querySelectorAll('#moreSheet [data-go]').forEach(b => b.onclick = () => goTab(b.dataset.go));
+document.addEventListener('click', e => { if (!$('#moreSheet').hidden && !e.target.closest('#moreSheet')) showMore(false); });
+
+// Thumbnail size slider (Photos and Videos share it), remembered on this device
+(function () {
+  let size = 220;
+  try { size = +localStorage.getItem('ils-tile') || 220; } catch (e) {}
+  const sliders = document.querySelectorAll('.tile-size');
+  const apply = v => { document.documentElement.style.setProperty('--tile-min', v + 'px');
+    sliders.forEach(x => { x.value = v; paintRange(x); }); };
+  sliders.forEach(x => x.oninput = () => { apply(+x.value); try { localStorage.setItem('ils-tile', x.value); } catch (e) {} });
+  apply(size);
+})();
 const goTab = t => document.querySelector(`nav button[data-tab="${t}"]`).click();
 
 // ---------- status ----------
@@ -605,13 +651,27 @@ async function loadLuts() {
     <td class="name">${esc(l.name)}${badge(l)}</td><td><span class="pill">${l.source === 'builtin' ? 'built-in' : 'uploaded'}</span></td>
     <td class="str">${Math.round(l.strength ?? 100)} %</td>
     <td class="act"><button class="ghost small" data-set="${esc(l.id)}">${l.convertible ? 'Change input type' : 'Strength'}</button>
-      ${l.source === 'user' ? `<button class="danger small" data-del="${esc(l.id)}">Delete</button>` : ''}</td></tr>`).join('');
+      <button class="danger small" data-del="${esc(l.id)}">Delete</button></td></tr>`).join('');
   document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => openLutDlg(b.dataset.set));
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteLut(b, b.dataset.del));
+  // deleted built-in LUTs can come back
+  let gone = [];
+  try { gone = await api('/api/luts/deleted'); } catch (e) {}
+  $('#lutRemoved').hidden = !gone.length;
+  $('#lutRemovedList').innerHTML = gone.map(l => `<span class="chip-x">${esc(l.name)}
+    <button type="button" class="linkbtn" data-restore="${esc(l.id)}">Restore</button></span>`).join('');
+  document.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => restoreLuts(b, b.dataset.restore));
 }
+async function restoreLuts(btn, id) {
+  await busy(btn, () => post('/api/luts/restore', id ? {id} : {}));
+  toast(id ? `Restored ${lutName(id)}.` : 'Restored all built-in LUTs.');
+  await loadLuts(); await loadRecipes(); refreshEditor();
+}
+$('#lutRestoreAll').onclick = e => restoreLuts(e.currentTarget, null);
 // A LUT that recipes use: the server refuses and names them; deleting anyway needs a second yes.
 async function deleteLut(btn, id) {
-  if (!confirm(`Delete the LUT "${lutName(id)}"?`)) return;
+  if (!confirm(id.startsWith('builtin:') ? `Delete the built-in LUT "${lutName(id)}"? You can restore it later at the bottom of this page.`
+                                          : `Delete the LUT "${lutName(id)}"? The uploaded file is removed.`)) return;
   const url = '/api/luts/' + encodeURIComponent(id);
   const r = await fetch(url, {method: 'DELETE'});
   if (r.status === 409) {
@@ -790,7 +850,9 @@ async function loadManual() {
   updateProcessBtn();
 }
 function updateProcessBtn() {
-  const n = state.selected.size;
+  const n = state.selected.size, total = state.assets.length;
+  $('#manualCount').textContent = `${total} ${total === 1 ? 'photo' : 'photos'}`;
+  $('#manualSelCount').textContent = n ? `· ${n} selected` : '';
   $('#processSelected').disabled = !n;
   $('#processSelected').textContent = n ? `Process ${n} selected` : 'Process selected';
   $('#processSelected').title = 'Uses the look and sliders currently set in the editor';
@@ -1002,10 +1064,15 @@ function openEditor(id) {
   $('#editor').style.display = 'grid';
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
   $('#edTopName').textContent = a.name + (a.processed ? ' · already processed' : '');
-  if (phoneEditor()) {
-    if (!document.body.classList.contains('editing')) history.pushState({editor: 1}, '');
-    document.body.classList.add('editing');
-  }
+  const already = document.body.classList.contains('editing') || document.body.classList.contains('ws');
+  if (!already) history.pushState({editor: 1}, '');
+  // phone: full-screen editor; desktop: workspace with the album as a filmstrip (v0.10.0)
+  document.body.classList.toggle('editing', phoneEditor());
+  document.body.classList.toggle('ws', !phoneEditor());
+  document.body.classList.toggle('wsfull', !phoneEditor() && edFull());
+  $('#edFull').textContent = edFull() ? 'Exit full screen' : 'Full screen';
+  const i = state.assets.findIndex(x => x.id === id);
+  $('#edPrev').disabled = i <= 0; $('#edNext').disabled = i < 0 || i >= state.assets.length - 1;
   $('#processOne').disabled = a.processed;
   $('#processOne').textContent = phoneEditor() ? 'Process' : 'Process this picture';
   closeZoom();
@@ -1014,19 +1081,48 @@ function openEditor(id) {
   $('#compareBox').classList.remove('ready'); fitPreview();
   state.beforeBorder = null;
   refreshEditor(); schedulePreview(0);
-  if (!phoneEditor()) $('#editor').scrollIntoView({behavior: 'smooth'});
+  if (!phoneEditor()) document.querySelector(`#manualGrid .tile[data-id="${id}"]`)?.scrollIntoView({block: 'nearest', inline: 'center'});
 }
+// Desktop workspace: full screen hides the menu and the filmstrip; the choice is remembered.
+const edFull = () => { try { return localStorage.getItem('ils-edfull') === '1'; } catch (e) { return false; } };
+function setEdFull(on) {
+  try { localStorage.setItem('ils-edfull', on ? '1' : '0'); } catch (e) {}
+  document.body.classList.toggle('wsfull', on && document.body.classList.contains('ws'));
+  $('#edFull').textContent = on ? 'Exit full screen' : 'Full screen';
+  fitPreview();
+}
+function stepPhoto(d) {
+  const i = state.assets.findIndex(x => x.id === state.current), a = state.assets[i + d];
+  if (i >= 0 && a) openEditor(a.id);
+}
+$('#edFull').onclick = () => setEdFull(!edFull());
+$('#edPrev').onclick = () => stepPhoto(-1);
+$('#edNext').onclick = () => stepPhoto(1);
+document.addEventListener('keydown', e => {
+  if (!document.body.classList.contains('ws') || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.target.closest('input, select, textarea, [contenteditable]') || document.querySelector('.modal:not([hidden])')) return;
+  if (e.key === 'ArrowLeft') { stepPhoto(-1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { stepPhoto(1); e.preventDefault(); }
+  else if (e.key === 'f' || e.key === 'F') setEdFull(!edFull());
+  else if (e.key === 'Escape' && edFull() && $('#zoomBox').hidden) setEdFull(false);
+});
 // On phones the editor is a full-screen view: picture on top, settings in tabs below, no page scrolling.
 const PHONE_MQ = window.matchMedia('(max-width: 700px), (max-height: 500px) and (pointer: coarse)');
 const phoneEditor = () => PHONE_MQ.matches;
 function closeEditor() {
-  document.body.classList.remove('editing');
+  document.body.classList.remove('editing', 'ws', 'wsfull');
   $('#editor').style.display = 'none'; closeZoom();
   document.querySelector(`#manualGrid .tile[data-id="${state.current}"]`)?.scrollIntoView({block: 'center'});
 }
 $('#closeEditor').onclick = () => { if (history.state && history.state.editor) history.back(); else closeEditor(); };
-PHONE_MQ.addEventListener?.('change', () => { if (!phoneEditor() && document.body.classList.contains('editing')) { document.body.classList.remove('editing'); fitPreview(); } });
-window.addEventListener('popstate', () => { if (document.body.classList.contains('editing')) closeEditor(); });
+PHONE_MQ.addEventListener?.('change', () => {
+  if ($('#editor').style.display === 'none') return;
+  document.body.classList.toggle('editing', phoneEditor());
+  document.body.classList.toggle('ws', !phoneEditor());
+  document.body.classList.toggle('wsfull', !phoneEditor() && edFull());
+  fitPreview();
+});
+window.addEventListener('popstate', () => { if (document.body.classList.contains('editing') || document.body.classList.contains('ws')) closeEditor(); });
 document.querySelectorAll('.ptabs [data-ptab]').forEach(b => b.onclick = () => { $('#settings').dataset.ptab = b.dataset.ptab; markTabs(); });
 // Highlight the active settings tab and mark tabs whose settings differ from the recipe.
 function markTabs() {
@@ -1131,8 +1227,17 @@ function fitPreview() {
     document.documentElement.style.setProperty('--preview-max-h', Math.max(120, st.clientHeight - 12) + 'px');
     return;
   }
+  if (document.body.classList.contains('ws')) {
+    // desktop workspace: the stage is a fixed area; leave room for the line under the picture
+    const hd = document.querySelector('header');
+    document.documentElement.style.setProperty('--header-h', (getComputedStyle(hd).position !== 'fixed' ? hd.offsetHeight : 0) + 'px');
+    const st = $('#stage'), info = st.querySelector('.stage-info');
+    document.documentElement.style.setProperty('--preview-max-h', Math.max(160, st.clientHeight - (info ? info.offsetHeight : 40) - 44) + 'px');
+    return;
+  }
   const header = document.querySelector('header');
-  const hh = header ? header.offsetHeight : 0;
+  // on desktop the header is a sidebar (position: fixed) and takes no height
+  const hh = header && getComputedStyle(header).position !== 'fixed' ? header.offsetHeight : 0;
   const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
   const room = Math.max(180, Math.floor(vh - hh - 90));
   document.documentElement.style.setProperty('--header-h', hh + 'px');
@@ -1298,6 +1403,9 @@ async function loadVideos() {
   updateRenderBtn(); loadVideoJobs();
 }
 function updateRenderBtn() {
+  const total = vs.list.length;
+  $('#videoCount').textContent = `${total} ${total === 1 ? 'video' : 'videos'}`;
+  $('#videoSelCount').textContent = vs.sel.size ? `· ${vs.sel.size} selected` : '';
   $('#renderSelected').disabled = !vs.sel.size;
   $('#renderSelected').textContent = vs.sel.size ? `Render selected (${vs.sel.size})` : 'Render selected';
 }
