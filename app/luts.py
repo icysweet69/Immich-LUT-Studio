@@ -266,6 +266,7 @@ def trial_lut(lut_id, kind, ev):
 
 def list_luts():
     fav = db.get_setting("favorite_lut")
+    assign = get_groups()["assign"]
     out = []
     for source, folder in (("builtin", config.BUILTIN_LUT_DIR), ("user", config.USER_LUT_DIR)):
         if not os.path.isdir(folder):
@@ -284,8 +285,46 @@ def list_luts():
                     "ev": m["ev"],
                     "strength": m["strength"],
                     "convertible": convertible(lut_id),
+                    "group": assign.get(lut_id),
                 })
     return out
+
+
+# ---------------- custom groups (settings key "lut_groups") ----------------
+GROUP_ID = re.compile(r"^[a-z0-9]{1,16}$")
+
+
+def get_groups():
+    """{"groups": [{"id", "name"}], "assign": {lut_id: group_id}}, in the user's order."""
+    g = db.get_setting("lut_groups") or {}
+    groups = [x for x in g.get("groups", []) if isinstance(x, dict) and GROUP_ID.match(str(x.get("id", "")))]
+    ids = {x["id"] for x in groups}
+    assign = {k: v for k, v in (g.get("assign") or {}).items() if v in ids}
+    return {"groups": groups, "assign": assign}
+
+
+def save_groups(groups, assign):
+    """Check and store the whole group layout. Assignments of unknown groups are dropped."""
+    clean, seen = [], set()
+    for x in groups or []:
+        gid = str(x.get("id", ""))
+        name = " ".join(str(x.get("name") or "").split())[:40]
+        if not GROUP_ID.match(gid) or gid in seen:
+            raise ValueError("Bad group id")
+        if not name:
+            raise ValueError("Give the group a name")
+        if name.lower() in {c["name"].lower() for c in clean}:
+            raise ValueError(f"There is already a group called '{name}'")
+        seen.add(gid)
+        clean.append({"id": gid, "name": name})
+    if len(clean) > 50:
+        raise ValueError("At most 50 groups")
+    amap = {}
+    for k, v in (assign or {}).items():
+        if v in seen and isinstance(k, str) and len(k) <= 300 and ":" in k:
+            amap[k] = v
+    db.set_setting("lut_groups", {"groups": clean, "assign": amap})
+    return get_groups()
 
 
 def safe_name(filename):

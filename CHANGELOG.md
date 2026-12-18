@@ -2,6 +2,28 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.12.0] - 2026-12-18
+
+### Added
+- **Progress page** (Log › Progress; on a phone under More): shows live what LUT Studio is working on, for the
+  auto album, manual runs and sets. The photo being rendered with its thumbnail and current step (developing,
+  applying the look, saving, uploading), "4 of 12 done" with a progress bar and an estimate of the time left, the
+  list of every photo in the run with its status and time, jobs waiting behind it and the last finished runs. When
+  idle it says when the auto album is checked next. The "working…" note in the header links to it. New
+  `GET /api/progress`.
+- **LUT groups**: make your own groups on the LUTs page (+ New group, rename, move up/down, remove) and drag LUTs
+  into them by their handle, or pick the group from each LUT's menu (works on every phone). The editor's LUT list
+  gets a chip per group to show just that group, and Compare lists LUTs group by group. Removing a group keeps its
+  LUTs. Stored in the settings (`lut_groups`); new `GET/PUT /api/luts/groups`.
+- **+ New recipe** button on the Recipes page.
+
+### Changed
+- **Recipes: many recipes, one for auto runs, now easier to see.** You could already keep several recipes; the
+  Recipes page now says so, the auto recipe carries a "Used for auto runs" label and every other recipe has a
+  **★ Use for auto** button. "Make favourite" is called **Use for auto** throughout.
+- **Compare looks**: the big picture is centred, and in LUTs mode every look is shown plain (only the LUT at its
+  own strength), no longer with the editor's exposure, grain, border and other settings.
+
 ## [0.11.0] - 2026-12-18
 
 ### Added
