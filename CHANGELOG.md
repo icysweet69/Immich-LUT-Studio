@@ -2,6 +2,19 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.9.0] - 2026-12-18
+
+### Changed
+- **New look ("Sunset Glow")**: warm dark plum background with a soft glow, coral-to-amber gradient buttons and
+  active tabs, rounder cards and pill-shaped buttons, one modern sans-serif font. The film-grain overlay over the
+  page is gone. Layout and features are unchanged.
+- The before/after line and handle are white so they stand out on any photo.
+- Desktop editor: the buttons under the settings wrap instead of running out of the panel.
+
+### Added
+- **Light mode** (sun/moon button in the header): near-neutral greys and white panels, so the page does not tint how
+  a photo looks while you judge colours. Remembered per browser; the login page follows it.
+
 ## [0.8.0] - 2026-12-18
 
 Also contains the image workflow, license and security hardening that had not been released yet.

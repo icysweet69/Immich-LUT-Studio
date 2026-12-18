@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#1a1511">
+<meta name="theme-color" content="#1a1218">
 <title>LUT Studio</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f3c27a'/%3E%3Cstop offset='.6' stop-color='%23e8954a'/%3E%3Cstop offset='1' stop-color='%23a8532a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%231d1208' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%231d1208'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
+<script>try { if (localStorage.getItem('ils-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}</script>
 </head>
 <body>
 <header>
@@ -27,6 +28,10 @@
   </nav>
   <div class="hdr-right">
     <span id="statusline"></span>
+    <button type="button" class="theme-btn" id="themeBtn" title="Light mode: neutral background for judging colours" aria-label="Switch to light mode">
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
     <a href="/logout" class="logout">Log out</a>
   </div>
 </header>
@@ -378,6 +383,23 @@
 <div id="toasts" aria-live="polite"></div>
 
 <script>
+// light / dark theme switch (v0.9.0): remembered on this device only
+(function () {
+  const btn = document.getElementById('themeBtn'), meta = document.querySelector('meta[name=theme-color]');
+  function show() {
+    const light = document.documentElement.dataset.theme === 'light';
+    btn.setAttribute('aria-label', light ? 'Switch to dark mode' : 'Switch to light mode');
+    btn.title = light ? 'Dark mode' : 'Light mode: neutral background for judging colours';
+    meta.content = light ? '#ffffff' : '#1a1218';
+  }
+  btn.onclick = () => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    if (light) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem('ils-theme', light ? 'light' : 'dark'); } catch (e) {}
+    show();
+  };
+  show();
+})();
 const $ = s => document.querySelector(s);
 const api = async (path, opts = {}) => {
   const r = await fetch(path, opts);
