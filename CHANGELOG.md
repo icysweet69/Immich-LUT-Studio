@@ -2,6 +2,26 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.10.0] - 2026-12-18
+
+### Changed
+- **Sidebar navigation on desktop**: the pages are in a left sidebar with icons, grouped into Edit (Photos, Videos),
+  Looks (Recipes, Compare, LUTs) and Log (History, Activity). "Manual" is now called Photos and "Video" Videos.
+- **Bottom tab bar on phones**: Photos, Videos, Recipes, LUTs and More (Compare, History, Activity). No more
+  sideways-scrolling tabs. The bar hides while the full-screen phone editor is open.
+- **Desktop photo editor fills the screen**: picture in the middle, settings in a full-height panel on the right and
+  the album as a filmstrip along the bottom (click a thumbnail to switch photos). ‹ › buttons and the arrow keys step
+  through the album. **Full screen** (or the F key) hides the sidebar and the filmstrip; Exit full screen (or Esc)
+  brings them back. The choice is remembered. Back (‹ Album, or the browser's back button) returns to the album.
+- **Album toolbar** on Photos and Videos: count, number selected, a thumbnail **size slider** (remembered per
+  browser), Select all, Reload and Process / Render. It stays at the top while you scroll. Bigger thumbnails in 3:2.
+
+### Added
+- **Delete any LUT, including the built-in ones.** Uploaded LUTs are removed from disk as before; built-in LUTs are
+  hidden (they come with the app and return with every update otherwise) and listed under the table as "Deleted
+  built-in LUTs" with **Restore** and **Restore all**. A LUT that recipes use still asks first and names them;
+  those recipes show the LUT as missing until it is restored or replaced.
+
 ## [0.9.0] - 2026-12-18
 
 ### Changed
