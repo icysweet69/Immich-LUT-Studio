@@ -89,7 +89,7 @@ behind a public reverse proxy.
 | **Photos** | Thumbnails of the manual album, with a toolbar (count, thumbnail size, Select all, Reload, Process). Click one to open the editor (on a computer it fills the screen, with the album as a filmstrip at the bottom, ‹ › or the arrow keys for the previous/next photo and a Full screen button): drag the line across the picture to compare before and after. The settings are in tabs: **Look** (recipe, LUT, strength), **Light** (exposure, temperature, tint, noise reduction), **Glow** (halation, bloom), **Film** (grain, vignette) and **Border**. **100 % view** shows the finished photo at full size (tap the small preview to move it). **Apply to set…** copies the settings to other photos. Tick several pictures to process them all with the current settings. |
 | **Videos** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
 | **Recipes** | Your saved looks, each with a preview: ★ (the favourite), Edit in editor, Rename, Duplicate, Delete. The ★ recipe is used for everything in the auto album and is where the editors start. |
-| **Compare** | A grid of your pictures × every LUT (with the editor's other settings) or × every recipe. Click ★ on a recipe row to make it the favourite. |
+| **Compare** | One photo large, with a strip of every LUT (with the editor's other settings) or every recipe below it: tap a look to see it big, pick another photo from the row on top, hold the picture to see the original, ← / → step through the looks. **Open in editor** opens that photo with the look; in Recipes mode **★ Make favourite** sets the favourite recipe. |
 | **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). Each LUT has a default **strength** (see "Log LUTs and strength" below). Any LUT can be deleted, the built-in ones too: those are only hidden and can be restored under the table. Deleting a LUT that a recipe uses asks first and names the recipe. |
 | **History** | Everything processed, with the recipe used. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. **Sets** lists the "Apply to set" runs: Details shows progress, failures with the reason, **Retry failed** and **Undo this set**. |
 | **Activity** | Connection status, pause/resume automatic processing, "check now", and the log. |
@@ -128,7 +128,7 @@ it always converts from the original, so changes never stack. Converted looks sh
 
 **Strength (0–100 %):** blends the look with the picture without it. Each look has a saved default
 (built-in and normal looks 100 %, converted looks start at 70 %), set with the **Strength** /
-**Change input type** button on the LUTs page. Automatic runs, previews and the Compare grid use that default.
+**Change input type** button on the LUTs page. Automatic runs, previews and the Compare page use that default.
 The photo and video editors start at it, and their Strength slider changes it just for that run.
 
 **Recipes**
@@ -175,8 +175,11 @@ intensity at full size; the pattern itself is new).
 * Top, bottom, left and right each have a slider and a number field (0–100 % in steps of 0.1 %).
 * **All sides / Pairs / Each side** links the sides. **% / px** switches the unit (% of the photo's short edge,
   or pixels of the full-size photo); switching keeps the visible size.
-* Colour picker with white, warm cream and black; optional thin **inner line** (colour, thickness) and
-  **rounded corners** (radius; only the photo's very corners are rounded off).
+* Colour picker with white, warm cream and black; optional thin **inner line** (colour, thickness).
+* **Corners** are square by default. **Photo corners** (the photo inside the border) and **Outer corners** (the
+  whole finished picture) can each be set to **Round** with their own radius. A JPEG can't be see-through, so outer
+  round corners sit on a colour of your choice (**Behind round corners**, black by default); so do the photo's
+  corners when there is no border around it. The preview shows exactly the corners the file will have.
 * **Final format** Free, 1:1, 4:5, 3:2 or 9:16. It only ever *adds* border (split evenly) to reach the format,
   never makes your borders smaller. By default the format turns with the photo (3:2 on a portrait photo is 2:3);
   choose "Always portrait" or "Always landscape" to fix it. The panel shows the extra size.

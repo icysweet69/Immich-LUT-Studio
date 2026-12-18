@@ -178,6 +178,25 @@ def test_border_exact_and_photo_complete(h, w):
     assert out.shape[0] == h + round(0.1 * min(h, w)) + round(0.025 * min(h, w))
 
 
+def test_corners_square_by_default_round_on_request():
+    """0.11.0: corners are square unless asked; photo and outer corners are separate."""
+    lin = scene(300, 450)
+    photo = P.render(lin, None, {}, seed=1)
+    assert look.clean({})["border"]["radius"] == 0 and look.clean({})["border"]["outer_radius"] == 0
+    b = {"unit": "px", "top": 20, "bottom": 20, "left": 20, "right": 20, "color": "#ffffff"}
+    sq = P.render(lin, None, {"border": b}, seed=1)
+    assert (sq[0, 0] == 255).all() and np.array_equal(sq[20:320, 20:470], photo)
+    out = P.render(lin, None, {"border": {**b, "outer_radius": 15, "corner_bg": "#000000"}}, seed=1)
+    assert (out[0, 0] == 0).all() and (out[0, -1] == 0).all() and (out[-1, 0] == 0).all()
+    assert (out[0, 245] == 255).all() and np.array_equal(out[20:320, 20:470], photo)  # photo untouched
+    out = P.render(lin, None, {"border": {**b, "radius": 15}}, seed=1)
+    assert (out[0, 0] == 255).all() and (out[20, 20] == 255).all()  # photo corner rounded onto the card
+    # no border: round photo corners sit on corner_bg, the size stays
+    out = P.render(lin, None, {"border": {"radius": 5, "corner_bg": "#ff0000"}}, seed=1)
+    assert out.shape == photo.shape and (out[0, 0] == [255, 0, 0]).all()
+    assert np.array_equal(out[150], photo[150])
+
+
 @pytest.mark.parametrize("fmt,orient,h,w,ratio", [
     ("4:5", "auto", 900, 600, 4 / 5), ("4:5", "auto", 600, 900, 5 / 4), ("1:1", "auto", 600, 900, 1.0),
     ("9:16", "landscape", 900, 600, 16 / 9), ("3:2", "portrait", 600, 900, 2 / 3)])

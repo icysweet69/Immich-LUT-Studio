@@ -550,8 +550,10 @@ def border_layout(w, h, b, px_scale=1.0):
         r += ex - ex // 2
         t += ey // 2
         bo += ey - ey // 2
+    W, H = w + l + r, h + t + bo
+    outer = min(conv(b.get("outer_radius", 0)), min(W, H) / 2.0)
     return {"top": t, "bottom": bo, "left": l, "right": r, "line": line, "radius": radius,
-            "width": w + l + r, "height": h + t + bo, "extra_x": ex, "extra_y": ey}
+            "outer_radius": outer, "width": W, "height": H, "extra_x": ex, "extra_y": ey}
 
 
 def _rrect_alpha(xs, ys, x0, y0, x1, y1, r):
@@ -564,23 +566,45 @@ def _rrect_alpha(xs, ys, x0, y0, x1, y1, r):
     return np.clip(0.5 - sdf, 0.0, 1.0)
 
 
+def _round_outer(canvas, r, bg):
+    """Round the four outer corners of the finished picture onto the colour bg
+    (a JPEG has no transparency)."""
+    H, W = canvas.shape[:2]
+    n = int(np.ceil(r)) + 2
+    bg = bg.astype(np.float32)
+    for x0, y0 in ((0, 0), (W - n, 0), (0, H - n), (W - n, H - n)):
+        px0, py0, px1, py1 = max(0, x0), max(0, y0), min(W, x0 + n), min(H, y0 + n)
+        ys, xs = np.mgrid[py0:py1, px0:px1].astype(np.float32)
+        a = _rrect_alpha(xs, ys, 0, 0, W, H, r)[..., None]
+        col = canvas[py0:py1, px0:px1].astype(np.float32) * a + bg * (1 - a)
+        canvas[py0:py1, px0:px1] = np.clip(col + 0.5, 0, 255).astype(np.uint8)
+    return canvas
+
+
 def add_border(rgb8, b, px_scale=1.0):
     """Put the photo on a coloured card. The photo keeps every pixel (only optional
-    rounded corners hide its very corners)."""
+    rounded corners hide its very corners). Corners are square unless a radius is set:
+    radius rounds the photo's own corners, outer_radius the corners of the whole picture
+    (on corner_bg). Without any border the photo's round corners also sit on corner_bg."""
     h, w = rgb8.shape[:2]
     L = border_layout(w, h, b, px_scale)
     W, H, t, l, lt, rad = L["width"], L["height"], L["top"], L["left"], L["line"], L["radius"]
-    if W == w and H == h and rad <= 0:
+    outer = L["outer_radius"]
+    if W == w and H == h and rad <= 0 and outer <= 0:
         return rgb8
+    no_frame = W == w and H == h and lt == 0
+    if no_frame:  # nothing around the photo: both radii round the same corners
+        rad, outer = max(rad, outer), 0
+    card = _hex(b.get("corner_bg", "#000000")) if no_frame else _hex(b["color"])
     canvas = np.empty((H, W, 3), np.uint8)
-    canvas[:] = _hex(b["color"])
+    canvas[:] = card
     if lt:
         canvas[max(0, t - lt):min(H, t + h + lt), max(0, l - lt):min(W, l + w + lt)] = _hex(b["line_color"])
     canvas[t:t + h, l:l + w] = rgb8
     if rad > 0:
         ro = rad + lt
         n = int(np.ceil(ro)) + 2
-        bg = _hex(b["color"]).astype(np.float32)
+        bg = card.astype(np.float32)
         lc = _hex(b["line_color"]).astype(np.float32)
         ox0, oy0, ox1, oy1 = l - lt, t - lt, l + w + lt, t + h + lt
         for cx, cy in ((ox0, oy0), (ox1 - n, oy0), (ox0, oy1 - n), (ox1 - n, oy1 - n)):
@@ -599,7 +623,10 @@ def add_border(rgb8, b, px_scale=1.0):
             photo = rgb8[iy][:, ix].astype(np.float32)
             col = col * (1 - a_in) + photo * a_in
             canvas[py0:py1, px0:px1] = np.clip(col + 0.5, 0, 255).astype(np.uint8)
+    if outer > 0:
+        _round_outer(canvas, outer, _hex(b.get("corner_bg", "#000000")))
     return canvas
+
 
 def save_jpeg(rgb8, path, quality=None):
     Image.fromarray(rgb8).save(path, "JPEG", quality=quality or config.JPEG_QUALITY,

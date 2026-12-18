@@ -10,7 +10,8 @@
       "grain": {"strength", "size", "softness", "colour"},
       "vignette": 0..100,
       "border": {"top", "bottom", "left", "right", "unit", "link", "color",
-                 "line", "line_color", "radius", "format", "orient"},
+                 "line", "line_color", "radius", "outer_radius", "corner_bg",
+                 "format", "orient"},                   # radius = photo corners, outer_radius = card corners
     }
 
 Every effect is off by default (strength 0, borders 0, format "free"); with all of them
@@ -31,7 +32,7 @@ DEFAULTS = {
     "vignette": 0.0,
     "border": {"top": 0.0, "bottom": 0.0, "left": 0.0, "right": 0.0, "unit": "pct", "link": "all",
                "color": "#ffffff", "line": 0.0, "line_color": "#1a1a1a", "radius": 0.0,
-               "format": "free", "orient": "auto"},
+               "outer_radius": 0.0, "corner_bg": "#000000", "format": "free", "orient": "auto"},
 }
 FORMATS = {"free": None, "1:1": 1.0, "4:5": 4 / 5, "3:2": 3 / 2, "9:16": 9 / 16}
 LINKS = ("all", "pairs", "none")
@@ -87,6 +88,8 @@ def clean(s, lut=None):
         bd[k] = round(bd[k], 1) if bd["unit"] == "pct" else round(bd[k])
     bd["line"] = _num(b.get("line", 0), 0, 10 if bd["unit"] == "pct" else 2000, 0)
     bd["radius"] = _num(b.get("radius", 0), 0, 50 if bd["unit"] == "pct" else 10000, 0)
+    bd["outer_radius"] = _num(b.get("outer_radius", 0), 0, 50 if bd["unit"] == "pct" else 10000, 0)
+    bd["corner_bg"] = _color(b.get("corner_bg"), DEFAULTS["border"]["corner_bg"])
     bd["link"] = b.get("link") if b.get("link") in LINKS else "all"
     bd["color"] = _color(b.get("color"), DEFAULTS["border"]["color"])
     bd["line_color"] = _color(b.get("line_color"), DEFAULTS["border"]["line_color"])
@@ -98,7 +101,7 @@ def clean(s, lut=None):
 def has_border(s):
     b = s["border"]
     return any(b[k] > 0 for k in ("top", "bottom", "left", "right")) or b["format"] != "free" \
-        or b["radius"] > 0 or b["line"] > 0
+        or b["radius"] > 0 or b["line"] > 0 or b["outer_radius"] > 0
 
 
 def legacy_params(s):
