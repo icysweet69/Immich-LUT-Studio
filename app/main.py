@@ -54,6 +54,9 @@ def startup():
     backup = db.migrate(recipes.from_old_favourite)
     if backup:
         db.log(f"Stored data upgraded to schema {db.SCHEMA} (backup: {os.path.basename(backup)})")
+    raised = luts.upgrade_log_strength()
+    if raised:
+        db.log(f"{raised} log LUT(s) raised from the old 70 % default to 100 % strength")
     try:
         import rawpy
         db.log(f"RAW support: rawpy {rawpy.__version__}, LibRaw {rawpy.libraw_version}")

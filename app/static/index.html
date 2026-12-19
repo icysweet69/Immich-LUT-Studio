@@ -82,6 +82,10 @@
         <div class="compare" id="compareBox">
           <img id="afterImg" alt="after">
           <img id="beforeImg" class="before" alt="before">
+          <div class="crop-ov" id="cropOv" hidden><div class="crop-rect" id="cropRect">
+            <span class="crop-grid" aria-hidden="true"></span>
+            <i data-ch="nw"></i><i data-ch="ne"></i><i data-ch="sw"></i><i data-ch="se"></i>
+            <i data-ch="n"></i><i data-ch="s"></i><i data-ch="w"></i><i data-ch="e"></i></div></div>
           <div class="bar" id="bar"><div class="handle" id="handle" tabindex="0" role="slider" aria-label="Before / after divider"
             aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M9 6l-5 6 5 6M15 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
@@ -102,7 +106,11 @@
       <div class="panel settings" id="settings" data-ptab="look">
         <div class="ptabs" role="tablist" aria-label="Settings">
           <button type="button" role="tab" data-ptab="look">Look</button>
+          <button type="button" role="tab" data-ptab="crop">Crop</button>
           <button type="button" role="tab" data-ptab="light">Light</button>
+          <button type="button" role="tab" data-ptab="tone">Tone</button>
+          <button type="button" role="tab" data-ptab="colour">Colour</button>
+          <button type="button" role="tab" data-ptab="detail">Detail</button>
           <button type="button" role="tab" data-ptab="glow">Glow</button>
           <button type="button" role="tab" data-ptab="film">Film</button>
           <button type="button" role="tab" data-ptab="border">Border</button>
@@ -429,6 +437,13 @@
           <label class="radio"><input type="checkbox" data-copy="grain" checked> Grain</label>
           <label class="radio"><input type="checkbox" data-copy="vignette" checked> Vignette</label>
           <label class="radio"><input type="checkbox" data-copy="border" checked> Border</label>
+          <label class="radio"><input type="checkbox" data-copy="crop"> Crop and straighten</label>
+          <label class="radio"><input type="checkbox" data-copy="lens" checked> Lens correction</label>
+          <label class="radio"><input type="checkbox" data-copy="auto" checked> Auto fixes</label>
+          <label class="radio"><input type="checkbox" data-copy="detail" checked> Sharpening / clarity</label>
+          <label class="radio"><input type="checkbox" data-copy="curve" checked> Tone curve</label>
+          <label class="radio"><input type="checkbox" data-copy="hsl" checked> Single colours (HSL)</label>
+          <label class="radio"><input type="checkbox" data-copy="split" checked> Split toning</label>
           <p class="muted small" id="setBaseNote"></p>
         </fieldset>
       </div>
@@ -551,7 +566,15 @@ const DEF = {lut: null, strength: null, exposure: 0, temp: 0, tint: 0, denoise: 
   grain: {strength: 0, size: 30, softness: 40, colour: 0}, vignette: 0,
   border: {top: 0, bottom: 0, left: 0, right: 0, unit: 'pct', link: 'all', color: '#ffffff', line: 0,
            line_color: '#1a1a1a', radius: 0, outer_radius: 0,
-           corner_bg: '#000000', format: 'free', orient: 'auto'}};
+           corner_bg: '#000000', format: 'free', orient: 'auto'},
+  // 0.14.0 tools, all off by default
+  crop: {x: 0, y: 0, w: 1, h: 1, aspect: 'free'}, rotate: {angle: 0, quarter: 0, flip_h: false, flip_v: false},
+  lens: {distortion: 0, vignetting: 0}, auto: {wb: false, exposure: false}, detail: {sharpen: 0, radius: 30, clarity: 0},
+  curve: {rgb: [[0, 0], [1, 1]], r: [[0, 0], [1, 1]], g: [[0, 0], [1, 1]], b: [[0, 0], [1, 1]]},
+  hsl: {}, split: {hi_hue: 45, hi_sat: 0, sh_hue: 200, sh_sat: 0, balance: 0}};
+const HSL_BANDS = [['red', 'Red', '#e5484d'], ['orange', 'Orange', '#f08a24'], ['yellow', 'Yellow', '#e9c53a'], ['green', 'Green', '#46a758'],
+  ['aqua', 'Aqua', '#2bb3b1'], ['blue', 'Blue', '#3e7bfa'], ['purple', 'Purple', '#8e4ec6'], ['magenta', 'Magenta', '#d6409f']];
+HSL_BANDS.forEach(([b]) => 'hsl'.split('').forEach(c => DEF.hsl[`${b}_${c}`] = 0));
 const clone = o => JSON.parse(JSON.stringify(o));
 // Complete settings in a fixed key order (old flat params: grain number = grain strength).
 function norm(s) {
@@ -559,7 +582,7 @@ function norm(s) {
   for (const k of Object.keys(d)) {
     if (d[k] && typeof d[k] === 'object') {
       if (k === 'grain' && typeof s.grain === 'number') d.grain.strength = s.grain;
-      else for (const j of Object.keys(d[k])) if (s[k] && s[k][j] !== undefined && s[k][j] !== null) d[k][j] = s[k][j];
+      else for (const j of Object.keys(d[k])) if (s[k] && s[k][j] !== undefined && s[k][j] !== null) d[k][j] = Array.isArray(s[k][j]) ? clone(s[k][j]) : s[k][j];
     } else if (s[k] !== undefined) d[k] = s[k];
   }
   return d;
@@ -571,6 +594,9 @@ const legacy = s => ({exposure: s.exposure, temp: s.temp, tint: s.tint, grain: s
 
 // Photo editor sliders: path, label, min, max, step, group, end labels, sub-heading
 const PS = [
+  ['rotate.angle', 'Straighten', -20, 20, 0.1, 'crop', ['↺', '↻'], 'Straighten · level a tilted horizon (the picture zooms in a little to hide the corners)'],
+  ['lens.distortion', 'Distortion', -100, 100, 1, 'crop', ['Fix pincushion', 'Fix barrel'], 'Lens correction · straightens bent lines and brightens dark corners'],
+  ['lens.vignetting', 'Corner shading', 0, 100, 1, 'crop', ['Off', 'Brighter corners']],
   ['exposure', 'Exposure', -2, 2, 0.1, 'light', ['Darker', 'Brighter']],
   ['temp', 'Temperature', -100, 100, 1, 'light', ['Cooler', 'Warmer']],
   ['tint', 'Tint', -100, 100, 1, 'light', ['Green', 'Magenta']],
@@ -586,9 +612,23 @@ const PS = [
   ['grain.softness', 'Softness', 0, 100, 1, 'film', ['Crisp', 'Soft']],
   ['grain.colour', 'Colour', 0, 100, 1, 'film', ['Mono', 'Colour']],
   ['vignette', 'Vignette', 0, 100, 1, 'film', null, 'Vignette'],
+  ...HSL_BANDS.flatMap(([b, n]) => [[`hsl.${b}_h`, 'Hue', -100, 100, 1, 'colour', null], [`hsl.${b}_s`, 'Saturation', -100, 100, 1, 'colour', ['Less', 'More']],
+    [`hsl.${b}_l`, 'Luminance', -100, 100, 1, 'colour', ['Darker', 'Brighter']]]),
+  ['split.hi_sat', 'Highlights', 0, 100, 1, 'colour', null, 'Split toning · tint the highlights and the shadows'],
+  ['split.hi_hue', 'Highlight colour', 0, 360, 1, 'colour', null],
+  ['split.sh_sat', 'Shadows', 0, 100, 1, 'colour', null],
+  ['split.sh_hue', 'Shadow colour', 0, 360, 1, 'colour', null],
+  ['split.balance', 'Balance', -100, 100, 1, 'colour', ['Shadows', 'Highlights']],
+  ['detail.sharpen', 'Sharpening', 0, 100, 1, 'detail', null, 'Sharpening · crisper fine detail (judge it in the 100 % view)'],
+  ['detail.radius', 'Radius', 0, 100, 1, 'detail', ['Fine', 'Wide']],
+  ['detail.clarity', 'Clarity', -100, 100, 1, 'detail', ['Softer', 'Punchier'], 'Clarity · local contrast in the midtones'],
 ];
 const PGROUPS = [
-  ['light', 'Light and colour', 'Noise reduction (optional), then exposure and white balance, before everything else. No automatic exposure: each photo keeps its own light.'],
+  ['crop', 'Crop and straighten', 'Only the finished copy is cropped; the original stays untouched. Reset gives back the whole photo at any time.'],
+  ['light', 'Light and colour', 'Noise reduction (optional), then the one-tap auto fixes (off unless you tick them), exposure and white balance, before everything else.'],
+  ['tone', 'Tone curve', 'After the LUT. Drag a point, tap the line to add one, double-tap a point to remove it.'],
+  ['colour', 'Colour', 'After the LUT: change single colours, then tint highlights and shadows.'],
+  ['detail', 'Detail', 'Sharpening runs on the full-size photo, so the preview shows less of it than the 100 % view.'],
   ['glow', 'Glow', 'In linear light, before the LUT. Sizes follow the photo, so the preview and the full-size file look the same.'],
   ['film', 'Film finish', 'After the LUT: vignette, then grain (strongest in the midtones, a fixed pattern per photo). Use the 100 % view to judge grain.'],
 ];
@@ -795,17 +835,31 @@ function lutRow(l) {
       <button class="ghost small" data-set="${esc(l.id)}">${l.convertible ? 'Change input type' : 'Strength'}</button>
       <button class="danger small" data-del="${esc(l.id)}">Delete</button></span></div>`;
 }
+// Collapsed LUT groups on the LUTs page (remembered on this device)
+const lgCollapsed = () => { try { return JSON.parse(localStorage.getItem('ils-lgshut') || '[]'); } catch (e) { return []; } };
+const lgSetCollapsed = a => { try { localStorage.setItem('ils-lgshut', JSON.stringify(a)); } catch (e) {} };
 function renderLutGroups() {
   const groups = state.groups?.groups || [];
   const sec = (g, i) => { const list = state.luts.filter(l => groupOf(l.id) === (g ? g.id : ''));
     if (!g && !list.length && groups.length) return '';
-    return `<div class="panel lgroup" data-gid="${g ? esc(g.id) : ''}">
-      <div class="lg-head"><b>${g ? esc(g.name) : groups.length ? 'Not in a group' : 'All LUTs'}</b><span class="muted small">${list.length} LUT${list.length === 1 ? '' : 's'}</span>
+    const key = g ? g.id : '-', shut = lgCollapsed().includes(key);
+    return `<div class="panel lgroup ${shut ? 'shut' : ''} ${g && g.hidden ? 'off' : ''}" data-gid="${g ? esc(g.id) : ''}">
+      <div class="lg-head"><button type="button" class="lg-fold" data-gfold="${esc(key)}" aria-expanded="${!shut}" title="${shut ? 'Show' : 'Hide'} the LUTs of this group">
+          <span class="chev" aria-hidden="true">▾</span><b>${g ? esc(g.name) : groups.length ? 'Not in a group' : 'All LUTs'}</b></button>
+        <span class="muted small">${list.length} LUT${list.length === 1 ? '' : 's'}${g && g.hidden ? ' · hidden in the editor' : ''}</span>
+        ${g ? `<label class="lg-show" title="Offer this group's LUTs in the photo editor"><input type="checkbox" class="switch" data-gshow="${esc(g.id)}" ${g.hidden ? '' : 'checked'}> In editor</label>` : ''}
         ${g ? `<span class="lg-btns"><button class="ghost small" data-gup="${i}" ${i ? '' : 'disabled'} title="Move group up" aria-label="Move group up">↑</button>
           <button class="ghost small" data-gdown="${i}" ${i < groups.length - 1 ? '' : 'disabled'} title="Move group down" aria-label="Move group down">↓</button>
           <button class="ghost small" data-gren="${esc(g.id)}">Rename</button><button class="ghost small" data-gdel="${esc(g.id)}">Remove group</button></span>` : ''}</div>
       <div class="lg-list">${list.map(lutRow).join('') || '<p class="muted small lg-empty">Drop LUTs here.</p>'}</div></div>`; };
   $('#lutGroups').innerHTML = groups.map(sec).join('') + sec(null);
+  document.querySelectorAll('[data-gfold]').forEach(b => b.onclick = () => {
+    const k = b.dataset.gfold, c = lgCollapsed(), on = !c.includes(k);
+    lgSetCollapsed(on ? [...c, k] : c.filter(x => x !== k)); renderLutGroups(); });
+  document.querySelectorAll('[data-gshow]').forEach(c => c.onchange = () => {
+    const g = G(), x = g.groups.find(y => y.id === c.dataset.gshow); if (!x) return;
+    x.hidden = !c.checked;
+    saveGroups(g.groups, g.assign, `${x.name}: ${c.checked ? 'shown in' : 'hidden from'} the editor`); });
   document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => openLutDlg(b.dataset.set));
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteLut(b, b.dataset.del));
   document.querySelectorAll('[data-lmove]').forEach(sl => sl.onchange = () => moveLut(sl.dataset.lmove, sl.value));
@@ -838,11 +892,14 @@ function renderLooks() {
   const groups = state.groups?.groups || [];
   if (state.lookGroup && state.lookGroup !== '-' && !groups.some(g => g.id === state.lookGroup)) state.lookGroup = '';
   const lg = state.lookGroup || '';
-  $('#lookGroups').hidden = !groups.length;
-  $('#lookGroups').innerHTML = groups.length ? [['', 'All'], ...groups.map(g => [g.id, g.name]), ['-', 'No group']]
-    .map(([id, n]) => `<button type="button" class="chip ${lg === id ? 'on' : ''}" aria-pressed="${lg === id}" data-lgrp="${esc(id)}">${esc(n)}</button>`).join('') : '';
+  const hiddenG = new Set(groups.filter(g => g.hidden).map(g => g.id)), shownG = groups.filter(g => !g.hidden);
+  if (hiddenG.has(lg)) state.lookGroup = '';
+  $('#lookGroups').hidden = !shownG.length;
+  $('#lookGroups').innerHTML = shownG.length ? [['', 'All'], ...shownG.map(g => [g.id, g.name]), ['-', 'No group']]
+    .map(([id, n]) => `<button type="button" class="chip ${(state.lookGroup || '') === id ? 'on' : ''}" aria-pressed="${(state.lookGroup || '') === id}" data-lgrp="${esc(id)}">${esc(n)}</button>`).join('') : '';
   document.querySelectorAll('[data-lgrp]').forEach(b => b.onclick = () => { state.lookGroup = b.dataset.lgrp; renderLooks(); });
-  const shown = lutsInOrder().filter(l => !lg || groupOf(l.id) === (lg === '-' ? '' : lg) || l.id === cur);
+  const lg2 = state.lookGroup || '';
+  const shown = lutsInOrder().filter(l => l.id === cur || (!hiddenG.has(groupOf(l.id)) && (!lg2 || groupOf(l.id) === (lg2 === '-' ? '' : lg2))));
   const items = [{id: '', name: 'No LUT', source: 'none'}, ...shown];
   const missing = cur && !state.luts.some(l => l.id === cur) ? [{id: cur, name: lutName(cur) + ' (missing)', source: 'missing'}] : [];
   $('#lookList').innerHTML = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
@@ -922,7 +979,7 @@ function dlgMode(first = false) {
   // Switching type: suggested EV and the type's starting strength, unless you moved the slider.
   if (!first || kind !== l.input) {
     if (!dlg.evTouched) $('#dlgEv').value = kind === l.input && kind !== 'normal' ? l.ev : (dlg.evs?.[kind] ?? 0);
-    if (!dlg.strTouched && kind !== 'unsure' && (kind === 'normal') !== (l.input === 'normal')) $('#dlgStr').value = kind === 'normal' ? 100 : 70;
+    if (!dlg.strTouched && kind !== 'unsure' && (kind === 'normal') !== (l.input === 'normal')) $('#dlgStr').value = 100;
   }
   $('#dlgEvWrap').hidden = kind === 'normal' || kind === 'unsure';
   $('#dlgSave').disabled = kind === 'unsure';
@@ -1034,13 +1091,43 @@ function fmt(k, v) {
 }
 function pfmt(path, v) {
   v = +v;
+  if (path === 'rotate.angle') return v === 0 ? '0°' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1) + '°';
+  if (/_hue$/.test(path)) return Math.round(v) + '°';
+  if (/^(hsl\.|split\.balance|detail\.clarity|lens\.distortion)/.test(path)) return v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v);
+  if (/^(split\.(hi|sh)_sat|detail\.sharpen|lens\.vignetting)$/.test(path)) return v === 0 ? 'Off' : String(v);
   if (path === 'exposure' || path === 'temp' || path === 'tint') return fmt(path, v);
   if (/\.strength$|^vignette$/.test(path)) return v === 0 ? 'Off' : `${v} · ${level(v)}`;
   return String(v);
 }
 const pid = path => 'p_' + path.replace('.', '_');
 // Sliders under a switched-off effect are dimmed (their values are kept).
-const effectOf = path => path.includes('.') && !path.endsWith('.strength') ? path.split('.')[0] + '.strength' : null;
+const EFFECT = {'detail.radius': 'detail.sharpen', 'split.hi_hue': 'split.hi_sat', 'split.sh_hue': 'split.sh_sat'};
+const effectOf = path => EFFECT[path] || (path.includes('.') && !path.endsWith('.strength') && 'strength' in (DEF[path.split('.')[0]] || {})
+  ? path.split('.')[0] + '.strength' : null);
+const ASPECTS = [['free', 'Free'], ['original', 'Original'], ['1:1', '1:1'], ['4:5', '4:5'], ['5:4', '5:4'], ['3:2', '3:2'], ['2:3', '2:3'],
+  ['4:3', '4:3'], ['3:4', '3:4'], ['16:9', '16:9'], ['9:16', '9:16'], ['65:24', '65:24 pano']];
+const CURVES = [['Linear', [[0, 0], [1, 1]]], ['Faded blacks', [[0, 0.1], [0.25, 0.28], [1, 1]]], ['Soft highlights', [[0, 0], [0.75, 0.74], [1, 0.9]]],
+  ['Gentle S', [[0, 0], [0.25, 0.21], [0.75, 0.8], [1, 1]]], ['Matte film', [[0, 0.08], [0.25, 0.25], [0.75, 0.77], [1, 0.94]]]];
+const GROUP_TOP = {
+  crop: `<div class="subhead">Aspect ratio</div>
+    <div class="finishes crop-aspects" role="group" aria-label="Aspect ratio">${ASPECTS.map(([a, n]) => `<button type="button" class="chip" data-aspect="${a}">${n}</button>`).join('')}</div>
+    <div class="crop-btns"><button type="button" class="ghost small" data-turn="-1" title="Turn left 90°">↺ 90°</button>
+      <button type="button" class="ghost small" data-turn="1" title="Turn right 90°">↻ 90°</button>
+      <button type="button" class="ghost small" data-flip="h" title="Mirror left-right">⇋ Flip</button>
+      <button type="button" class="ghost small" data-flip="v" title="Mirror top-bottom">⇵ Flip</button></div>
+    <p class="muted small" id="cropInfo"></p>`,
+  light: `<div class="subhead">Auto fixes · one tap, before the look</div>
+    <label class="radio auto-opt"><input type="checkbox" id="p_auto_wb"> Auto white balance</label>
+    <label class="radio auto-opt"><input type="checkbox" id="p_auto_exposure"> Auto exposure</label>`,
+  tone: `<div class="seg" id="curveCh" role="group" aria-label="Curve channel">${[['rgb', 'RGB'], ['r', 'Red'], ['g', 'Green'], ['b', 'Blue']]
+      .map(([c, n]) => `<button type="button" data-cch="${c}">${n}</button>`).join('')}</div>
+    <div class="curve-box"><canvas id="curveCv" width="600" height="600" aria-label="Tone curve: drag the points"></canvas></div>
+    <div class="finishes" role="group" aria-label="Curve presets">${CURVES.map(([n], i) => `<button type="button" class="chip" data-curve="${i}">${n}</button>`).join('')}</div>`,
+  colour: `<div class="subhead">Single colours (HSL)</div>
+    <div class="bands" id="hslBands" role="group" aria-label="Colour">${HSL_BANDS.map(([b, n, c]) =>
+      `<button type="button" class="band" data-band="${b}" title="${n}" aria-label="${n}" style="--c:${c}"></button>`).join('')}</div>
+    <p class="muted small" id="hslName"></p>`,
+};
 $('#sliders').innerHTML = PGROUPS.map(([g, title, help]) => `
   <div class="group" data-group="${g}">
     <div class="group-head"><span class="field-label" title="${esc(help)}">${title}</span>
@@ -1049,9 +1136,10 @@ $('#sliders').innerHTML = PGROUPS.map(([g, title, help]) => `
       `<button type="button" class="chip" data-finish="${v.grain},${v.vignette}" title="Grain ${v.grain}, vignette ${v.vignette}">${n}</button>`).join('')}</div>` : ''}
     ${g === 'glow' ? `<div class="finishes" role="group" aria-label="Quick glow">${GLOWS.map(([n, h, b]) =>
       `<button type="button" class="chip" data-glow="${h},${b}" title="Halation ${h}, bloom ${b}">${n}</button>`).join('')}</div>` : ''}
+    ${GROUP_TOP[g] || ''}
     ${PS.filter(x => x[5] === g).map(([path, label, min, max, step, , ends, sub]) => `
       ${sub ? `<div class="subhead">${esc(sub)}</div>` : ''}
-      <div class="slider ${ends && min < 0 ? 'centred' : ''} ${effectOf(path) ? 'sub' : ''}" data-path="${path}">
+      <div class="slider ${min < 0 ? 'centred' : ''} ${effectOf(path) ? 'sub' : ''}" data-path="${path}" ${path.startsWith('hsl.') ? `data-hband="${path.slice(4, -2)}"` : ''}>
         <div class="s-head"><label for="${pid(path)}">${label}</label>
           <button type="button" class="s-reset" data-reset="${path}" title="Back to the recipe's value" aria-label="Reset ${label}" hidden>↺</button>
           <output class="val" id="v${pid(path)}" for="${pid(path)}"></output></div>
@@ -1071,8 +1159,9 @@ function showP(path) {
   const eff = effectOf(path);
   el.closest('.slider').classList.toggle('dim', !!eff && !getP(state.s, eff));
 }
-const groupPaths = g => g === 'look' ? ['lut', 'strength'] : g === 'border' ? ['border'] :
-  PS.filter(x => x[5] === g).map(x => x[0]).concat(g === 'light' ? ['denoise.iso'] : []);
+const GPATHS = {look: ['lut', 'strength'], border: ['border'], crop: ['crop', 'rotate', 'lens'], tone: ['curve'], colour: ['hsl', 'split'], detail: ['detail']};
+const TABS = ['look', 'crop', 'light', 'tone', 'colour', 'detail', 'glow', 'film', 'border'];
+const groupPaths = g => GPATHS[g] || PS.filter(x => x[5] === g).map(x => x[0]).concat(g === 'light' ? ['denoise.iso', 'auto'] : []);
 // Noise reduction: what it does on this photo (ISO from the last preview).
 function showDenoise() {
   const d = state.s.denoise, iso = state.photo?.iso, amt = state.photo?.dn;
@@ -1088,9 +1177,10 @@ const groupChanged = g => groupPaths(g).some(p => JSON.stringify(getP(norm(state
 function refreshEditor() {
   state.s = norm(state.s);
   PS.forEach(([p]) => showP(p));
-  renderLooks(); showStrength(); showBorder(); showDenoise();
-  ['light', 'glow', 'film', 'border'].forEach(g => { const b = document.querySelector(`[data-greset="${g}"]`); if (b) b.hidden = !groupChanged(g); });
-  const n = ['look', 'light', 'glow', 'film', 'border'].filter(groupChanged).length;
+  renderLooks(); showStrength(); showBorder(); showDenoise(); showCrop(); showCurve(); showHsl();
+  $('#p_auto_wb').checked = state.s.auto.wb; $('#p_auto_exposure').checked = state.s.auto.exposure;
+  TABS.forEach(g => { const b = document.querySelector(`[data-greset="${g}"]`); if (b) b.hidden = !groupChanged(g); });
+  const n = TABS.filter(groupChanged).length;
   $('#resetSliders').textContent = n ? `Reset all (${n})` : 'Reset all'; $('#resetSliders').disabled = !n;
   document.querySelectorAll('[data-finish]').forEach(b => { const [gr, vi] = b.dataset.finish.split(',').map(Number);
     b.classList.toggle('on', state.s.grain.strength === gr && state.s.vignette === vi); });
@@ -1121,6 +1211,169 @@ document.querySelectorAll('[data-glow]').forEach(b => b.onclick = () => {
   const [h, bl] = b.dataset.glow.split(',').map(Number); state.s.halation.strength = h; state.s.bloom.strength = bl; afterChange();
 });
 $('#resetSliders').onclick = () => { state.s = base(); afterChange(0); };
+$('#p_auto_wb').onchange = e => { state.s.auto.wb = e.target.checked; afterChange(0); };
+$('#p_auto_exposure').onchange = e => { state.s.auto.exposure = e.target.checked; afterChange(0); };
+
+// ---------- crop, straighten, turn, flip (0.14.0) ----------
+// While the Crop tab is open the preview shows the whole (straightened) photo with a crop box
+// on top; the crop itself is applied when you leave the tab. Nothing is ever cut from the original.
+const FULL_CROP = {x: 0, y: 0, w: 1, h: 1, aspect: 'free'};
+const cropping = () => $('#settings').dataset.ptab === 'crop' && !!state.current && $('#editor').style.display !== 'none';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// width/height ratio of an aspect choice in normalised units (fractions of the frame), or null
+function cropK(a) {
+  const f = state.cropFrame; if (!f || a === 'free') return null;
+  const r = a === 'original' ? f.w / f.h : (([x, y]) => x / y)(a.split(':').map(Number));
+  return r * f.h / f.w;
+}
+function fitAspect(c, a) {
+  const k = cropK(a); if (!k) return {...c, aspect: a};
+  let w = 1, h = 1 / k; if (h > 1) { h = 1; w = k; }
+  const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+  return {x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), w, h, aspect: a};
+}
+function showCrop() {
+  const c = state.s.crop, f = state.cropFrame;
+  document.querySelectorAll('[data-aspect]').forEach(b => b.classList.toggle('on', b.dataset.aspect === c.aspect));
+  $('#cropRect').style.cssText = `left:${c.x * 100}%;top:${c.y * 100}%;width:${c.w * 100}%;height:${c.h * 100}%`;
+  $('#cropRect').classList.toggle('locked', c.aspect !== 'free');
+  const r = state.s.rotate, bits = [];
+  if (f) bits.push(`Crop ${Math.round(c.w * f.w)} × ${Math.round(c.h * f.h)} px of ${f.w} × ${f.h}`);
+  if (r.quarter) bits.push(`turned ${r.quarter * 90}°`);
+  if (r.flip_h || r.flip_v) bits.push('mirrored');
+  $('#cropInfo').textContent = bits.join(' · ') || 'Drag the corners of the box on the photo.';
+  document.querySelectorAll('[data-flip]').forEach(b => b.classList.toggle('on', !!r['flip_' + b.dataset.flip]));
+}
+document.querySelectorAll('[data-aspect]').forEach(b => b.onclick = () => { state.s.crop = fitAspect(state.s.crop, b.dataset.aspect); afterCrop(); });
+document.querySelectorAll('[data-turn]').forEach(b => b.onclick = () => {
+  const r = state.s.rotate; r.quarter = (r.quarter + +b.dataset.turn + 4) % 4;
+  if (state.cropFrame) state.cropFrame = {w: state.cropFrame.h, h: state.cropFrame.w};
+  state.s.crop = fitAspect(FULL_CROP, state.s.crop.aspect); afterChange(0);
+});
+document.querySelectorAll('[data-flip]').forEach(b => b.onclick = () => {
+  const k = 'flip_' + b.dataset.flip, c = state.s.crop; state.s.rotate[k] = !state.s.rotate[k];
+  if (b.dataset.flip === 'h') c.x = 1 - c.x - c.w; else c.y = 1 - c.y - c.h;
+  afterChange(0);
+});
+// the crop box only changes the result once you leave the tab, so no new preview here
+function afterCrop() { refreshEditor(); if (!cropping()) schedulePreview(0); }
+(() => {
+  const ov = $('#cropOv'); let d = null;
+  ov.addEventListener('pointerdown', e => {
+    const h = e.target.dataset.ch || (e.target.closest('#cropRect') ? 'move' : null);
+    if (!h || e.button > 0) return;
+    e.preventDefault(); e.stopPropagation(); ov.setPointerCapture(e.pointerId);
+    d = {h, x: e.clientX, y: e.clientY, c: {...state.s.crop}, r: ov.getBoundingClientRect()};
+  });
+  ov.addEventListener('pointermove', e => {
+    if (!d) return;
+    const dx = (e.clientX - d.x) / d.r.width, dy = (e.clientY - d.y) / d.r.height, k = cropK(d.c.aspect), min = 0.04;
+    let {x, y, w, h} = d.c;
+    if (d.h === 'move') { x = clamp(x + dx, 0, 1 - w); y = clamp(y + dy, 0, 1 - h); }
+    else {
+      let x0 = x, y0 = y, x1 = x + w, y1 = y + h;
+      if (d.h.includes('w')) x0 = clamp(x0 + dx, 0, x1 - min);
+      if (d.h.includes('e')) x1 = clamp(x1 + dx, x0 + min, 1);
+      if (d.h.includes('n')) y0 = clamp(y0 + dy, 0, y1 - min);
+      if (d.h.includes('s')) y1 = clamp(y1 + dy, y0 + min, 1);
+      if (k && d.h.length === 2) {  // fixed ratio: corners only, the opposite corner stays put
+        let nw = x1 - x0, nh = y1 - y0;
+        if (nw / nh > k) nw = nh * k; else nh = nw / k;
+        if (d.h.includes('w')) x0 = x1 - nw; else x1 = x0 + nw;
+        if (d.h.includes('n')) y0 = y1 - nh; else y1 = y0 + nh;
+      }
+      x = x0; y = y0; w = x1 - x0; h = y1 - y0;
+    }
+    state.s.crop = {...state.s.crop, x, y, w, h}; showCrop();
+  });
+  const end = () => { if (!d) return; d = null; afterCrop(); };
+  ov.addEventListener('pointerup', end); ov.addEventListener('pointercancel', end);
+})();
+
+// ---------- tone curve ----------
+let curveCh = 'rgb', curveDrag = null;
+const CURVE_COL = {rgb: '#e8e2da', r: '#ff6b5e', g: '#4cc26a', b: '#5b8dff'};
+function curvePts() { return state.s.curve[curveCh]; }
+// Monotone cubic, the same as the server's (tools.curve_table)
+function curveFn(p) {
+  const n = p.length, x = p.map(q => q[0]), y = p.map(q => q[1]);
+  if (n === 2) return t => t <= x[0] ? y[0] : t >= x[1] ? y[1] : y[0] + (y[1] - y[0]) * (t - x[0]) / (x[1] - x[0]);
+  const dx = [], dk = [], m = [];
+  for (let i = 0; i < n - 1; i++) { dx.push(x[i + 1] - x[i]); dk.push((y[i + 1] - y[i]) / dx[i]); }
+  m[0] = dk[0]; m[n - 1] = dk[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = dk[i - 1] * dk[i] <= 0 ? 0 :
+    3 * (dx[i - 1] + dx[i]) / ((2 * dx[i] + dx[i - 1]) / dk[i - 1] + (dx[i] + 2 * dx[i - 1]) / dk[i]);
+  return t => {
+    if (t <= x[0]) return y[0]; if (t >= x[n - 1]) return y[n - 1];
+    let i = 0; while (i < n - 2 && t > x[i + 1]) i++;
+    const h = dx[i], u = (t - x[i]) / h, u2 = u * u, u3 = u2 * u;
+    return clamp((2 * u3 - 3 * u2 + 1) * y[i] + (u3 - 2 * u2 + u) * h * m[i] + (-2 * u3 + 3 * u2) * y[i + 1] + (u3 - u2) * h * m[i + 1], 0, 1);
+  };
+}
+function showCurve() {
+  const cv = $('#curveCv'); if (!cv) return;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, P = 18, S = W - 2 * P;
+  const css = getComputedStyle(document.documentElement), line = css.getPropertyValue('--line2').trim() || '#555';
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = line; g.lineWidth = 2;
+  for (let i = 0; i <= 4; i++) { const v = P + S * i / 4; g.beginPath(); g.moveTo(v, P); g.lineTo(v, P + S); g.moveTo(P, v); g.lineTo(P + S, v); g.stroke(); }
+  g.setLineDash([6, 8]); g.beginPath(); g.moveTo(P, P + S); g.lineTo(P + S, P); g.stroke(); g.setLineDash([]);
+  for (const c of ['r', 'g', 'b', 'rgb']) {  // the other channels faintly behind
+    if (c === curveCh || JSON.stringify(state.s.curve[c]) === JSON.stringify(DEF.curve[c])) continue;
+    const f = curveFn(state.s.curve[c]); g.globalAlpha = .35; g.strokeStyle = CURVE_COL[c]; g.lineWidth = 3; g.beginPath();
+    for (let i = 0; i <= 200; i++) { const t = i / 200; g[i ? 'lineTo' : 'moveTo'](P + t * S, P + (1 - f(t)) * S); } g.stroke(); g.globalAlpha = 1;
+  }
+  const pts = curvePts(), f = curveFn(pts);
+  g.strokeStyle = CURVE_COL[curveCh]; g.lineWidth = 4; g.beginPath();
+  for (let i = 0; i <= 300; i++) { const t = i / 300; g[i ? 'lineTo' : 'moveTo'](P + t * S, P + (1 - f(t)) * S); } g.stroke();
+  for (const [px, py] of pts) { g.beginPath(); g.arc(P + px * S, P + (1 - py) * S, 11, 0, 7); g.fillStyle = CURVE_COL[curveCh]; g.fill();
+    g.lineWidth = 3; g.strokeStyle = '#0008'; g.stroke(); }
+  document.querySelectorAll('[data-cch]').forEach(b => { b.classList.toggle('on', b.dataset.cch === curveCh);
+    b.classList.toggle('changed', JSON.stringify(state.s.curve[b.dataset.cch]) !== JSON.stringify(DEF.curve[b.dataset.cch])); });
+  document.querySelectorAll('[data-curve]').forEach(b => b.classList.toggle('on', JSON.stringify(CURVES[+b.dataset.curve][1]) === JSON.stringify(pts)));
+}
+document.querySelectorAll('[data-cch]').forEach(b => b.onclick = () => { curveCh = b.dataset.cch; showCurve(); });
+document.querySelectorAll('[data-curve]').forEach(b => b.onclick = () => { state.s.curve[curveCh] = clone(CURVES[+b.dataset.curve][1]); afterChange(0); });
+(() => {
+  const cv = $('#curveCv'); if (!cv) return;
+  const at = e => { const r = cv.getBoundingClientRect(), P = 18 / cv.width;
+    return [clamp(((e.clientX - r.left) / r.width - P) / (1 - 2 * P), 0, 1), clamp(1 - ((e.clientY - r.top) / r.height - P) / (1 - 2 * P), 0, 1)]; };
+  const near = ([x, y]) => curvePts().findIndex(([px, py]) => Math.hypot(px - x, py - y) < 0.06);
+  cv.addEventListener('pointerdown', e => {
+    if (e.button > 0) return; e.preventDefault();
+    const p = at(e), pts = curvePts(); let i = near(p);
+    if (i < 0) {  // tap on the line (or anywhere) adds a point
+      if (pts.length >= 16 || pts.some(q => Math.abs(q[0] - p[0]) < 0.02)) return;
+      pts.push([+p[0].toFixed(4), +p[1].toFixed(4)]); pts.sort((a, b) => a[0] - b[0]); i = pts.findIndex(q => q[0] === +p[0].toFixed(4));
+    }
+    curveDrag = {i}; cv.setPointerCapture(e.pointerId); showCurve();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!curveDrag) return;
+    const pts = curvePts(), i = curveDrag.i, [x, y] = at(e);
+    const lo = i === 0 ? 0 : pts[i - 1][0] + 0.02, hi = i === pts.length - 1 ? 1 : pts[i + 1][0] - 0.02;
+    pts[i] = [+clamp(x, lo, hi).toFixed(4), +y.toFixed(4)];
+    showCurve(); schedulePreview(250);
+  });
+  const end = () => { if (curveDrag) { curveDrag = null; afterChange(0); } };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('dblclick', e => {
+    const pts = curvePts(), i = near(at(e));
+    if (i > 0 && i < pts.length - 1) { pts.splice(i, 1); afterChange(0); }
+  });
+})();
+
+// ---------- single colours (HSL) ----------
+let hslBand = 'orange';
+function showHsl() {
+  document.querySelectorAll('[data-hband]').forEach(el => el.hidden = el.dataset.hband !== hslBand);
+  document.querySelectorAll('#hslBands [data-band]').forEach(b => { const on = b.dataset.band === hslBand;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    b.classList.toggle('changed', 'hsl'.split('').some(c => state.s.hsl[`${b.dataset.band}_${c}`])); });
+  const n = HSL_BANDS.find(x => x[0] === hslBand)[1];
+  $('#hslName').textContent = `${n} · hue, saturation and brightness of ${n.toLowerCase()} tones`;
+}
+document.querySelectorAll('#hslBands [data-band]').forEach(b => b.onclick = () => { hslBand = b.dataset.band; showHsl(); });
 // LUT strength
 function showStrength() {
   const v = state.s.lut, def = base().lut === v ? base().strength : lutStrength(v), cur = state.s.strength ?? lutStrength(v);
@@ -1242,11 +1495,13 @@ function showFinal() {
 }
 
 function previewUrl(id, size, s, before) {
-  return `/api/preview/${id}?` + new URLSearchParams({size, before: before ? 1 : 0, s: JSON.stringify(s || {})});
+  const p = {size, before: before ? 1 : 0, s: JSON.stringify(s || {})};
+  if (!before && s && s.crop === FULL_CROP) p.cropping = 1;  // tells loadImage this shows the whole frame
+  return `/api/preview/${id}?` + new URLSearchParams(p);
 }
 function openEditor(id) {
   const a = state.assets.find(x => x.id === id); state.current = id;
-  if (state.photoId !== id) { state.photo = null; state.photoId = id; }
+  if (state.photoId !== id) { state.photo = null; state.cropFrame = null; state.photoId = id; }
   document.querySelectorAll('#manualGrid .tile').forEach(t => t.classList.toggle('current', t.dataset.id === id));
   $('#editor').style.display = 'grid';
   $('#editName').textContent = `${a.name} · ${a.date}${a.processed ? ' · already processed (undo it in History to redo)' : ''}`;
@@ -1310,7 +1565,11 @@ PHONE_MQ.addEventListener?.('change', () => {
   fitPreview();
 });
 window.addEventListener('popstate', () => { if (document.body.classList.contains('editing') || document.body.classList.contains('ws')) closeEditor(); });
-document.querySelectorAll('.ptabs [data-ptab]').forEach(b => b.onclick = () => { $('#settings').dataset.ptab = b.dataset.ptab; markTabs(); });
+document.querySelectorAll('.ptabs [data-ptab]').forEach(b => b.onclick = () => {
+  const was = cropping(); $('#settings').dataset.ptab = b.dataset.ptab; markTabs();
+  if (b.dataset.ptab === 'tone') showCurve();
+  if (was !== cropping()) { state.beforeBorder = null; schedulePreview(0); }
+});
 // Highlight the active settings tab and mark tabs whose settings differ from the recipe.
 function markTabs() {
   document.querySelectorAll('.ptabs [data-ptab]').forEach(b => {
@@ -1324,9 +1583,13 @@ function schedulePreview(delay = 350) {
   clearTimeout(tmr);
   tmr = setTimeout(() => {
     if (!state.current) return;
-    // "Before" = the photo without any look, on the same border, so the two halves line up.
-    const bb = JSON.stringify(state.s.border);
-    if (state.beforeBorder !== bb) { state.beforeBorder = bb; loadImage($('#beforeImg'), previewUrl(state.current, 1200, {border: state.s.border}, true), 'before'); }
+    // Crop tab: the whole photo (no crop, no border) with the crop box on top, no before half.
+    const crop = cropping();
+    $('#compareBox').classList.toggle('cropping', crop); $('#cropOv').hidden = !crop;
+    if (crop) { loadImage($('#afterImg'), previewUrl(state.current, 1200, {...state.s, crop: FULL_CROP, border: DEF.border}, false), 'after'); return; }
+    // "Before" = the photo without any look, same crop and border, so the two halves line up.
+    const bs = {border: state.s.border, crop: state.s.crop, rotate: state.s.rotate, lens: state.s.lens}, bb = JSON.stringify(bs);
+    if (state.beforeBorder !== bb) { state.beforeBorder = bb; loadImage($('#beforeImg'), previewUrl(state.current, 1200, bs, true), 'before'); }
     loadImage($('#afterImg'), previewUrl(state.current, 1200, state.s, false), 'after');
     if (!$('#zoomBox').hidden) loadZoom();
   }, delay);
@@ -1348,6 +1611,7 @@ async function loadImage(el, url, key) {
     const sz = h => (r.headers.get(h) || '').split('x').map(Number);
     if (key === 'after' && r.headers.get('X-Final-Size')) {
       const [w, hh] = sz('X-Photo-Size'), [fw, fh] = sz('X-Final-Size'), [ex, ey] = sz('X-Format-Extra');
+      if (url.includes('cropping=1')) { state.cropFrame = {w, h: hh}; showCrop(); }
       const first = !state.photo; state.photo = {w, h: hh, fw, fh, ex, ey,
         iso: r.headers.get('X-Photo-ISO') || null, dn: r.headers.get('X-Denoise')};
       if (first) showBorder(); else showFinal();
@@ -1379,7 +1643,7 @@ function setSplit(v = splitV) {
   let drag = null;
   const pct = e => { const r = box.getBoundingClientRect(); return (e.clientX - r.left) / r.width * 100; };
   box.addEventListener('pointerdown', e => {
-    if (e.button > 0 || !box.classList.contains('ready')) return;
+    if (e.button > 0 || !box.classList.contains('ready') || box.classList.contains('cropping')) return;
     const onBar = e.target.closest('#bar') || Math.abs(pct(e) - splitV) < 6;
     drag = {x: e.clientX, moved: false, onBar};
     box.setPointerCapture(e.pointerId);
@@ -1965,7 +2229,8 @@ $('#recNew').onclick = async e => {
 const sd = {step: 1, ids: [], pick: new Set(), excluded: new Set(), adjust: {}, setId: null, timer: null};
 const copyGroups = () => [...document.querySelectorAll('[data-copy]')].filter(x => x.checked).map(x => x.dataset.copy);
 const COPY = {look: ['lut', 'strength'], exposure: ['exposure'], wb: ['temp', 'tint'], denoise: ['denoise'], glow: ['halation', 'bloom'], grain: ['grain'],
-  vignette: ['vignette'], border: ['border']};
+  vignette: ['vignette'], border: ['border'], crop: ['crop', 'rotate'], lens: ['lens'], auto: ['auto'], detail: ['detail'],
+  curve: ['curve'], hsl: ['hsl'], split: ['split']};
 // Each photo: the recipe's settings, with the ticked groups copied from the edited photo, plus its own adjustments.
 function setSettings(id) {
   if (id === state.current) return clone(state.s);

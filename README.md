@@ -90,7 +90,7 @@ behind a public reverse proxy.
 | **Videos** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
 | **Recipes** | All your saved looks (as many as you like), each with a preview: **+ New recipe**, **★ Use for auto**, Edit in editor, Rename, Duplicate, Delete. Exactly one recipe is the ★ auto recipe: it is used for everything in the auto album and is where the editors start. |
 | **Compare** | One photo large (centred), with a strip of every LUT (plain: just the LUT at its own strength, without the editor's settings) or every recipe below it: tap a look to see it big, pick another photo from the row on top, hold the picture to see the original, ← / → step through the looks. **Open in editor** opens that photo with the look; in Recipes mode **★ Use for auto** makes it the auto recipe. |
-| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). Each LUT has a default **strength** (see "Log LUTs and strength" below). Any LUT can be deleted, the built-in ones too: those are only hidden and can be restored under the table. Deleting a LUT that a recipe uses asks first and names the recipe. **Groups**: "+ New group" makes your own groups (rename, reorder, remove); drag a LUT by its handle onto a group, or pick the group in its menu (handy on a phone). The editor's LUT list then has a chip per group to show just that group. |
+| **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). Each LUT has a default **strength** (see "Log LUTs and strength" below). Any LUT can be deleted, the built-in ones too: those are only hidden and can be restored under the table. Deleting a LUT that a recipe uses asks first and names the recipe. **Groups**: "+ New group" makes your own groups (rename, reorder, remove); drag a LUT by its handle onto a group, or pick the group in its menu (handy on a phone). The editor's LUT list then has a chip per group to show just that group. Click a group's name to fold it away (remembered on that device); its **In editor** switch hides the group's LUTs from the photo editor without deleting anything. |
 | **History** | Everything processed, with the recipe used. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. **Sets** lists the "Apply to set" runs: Details shows progress, failures with the reason, **Retry failed** and **Undo this set**. |
 | **Progress** | Live view of the work being done: the photo being rendered now (with its step: developing, applying the look, saving, uploading), "4 of 12 done" with a progress bar and an estimate of the time left, every photo of the run with its status, jobs waiting behind it and the last finished runs. Works for the auto album, manual runs and sets; updates every 2 seconds. The "working…" note in the header opens it. |
 | **Activity** | Connection status, pause/resume automatic processing, "check now", and the log. |
@@ -133,7 +133,7 @@ it always converts from the original, so changes never stack. Converted looks sh
 "Converted: Cineon" or "Converted: F-Log2".
 
 **Strength (0–100 %):** blends the look with the picture without it. Each look has a saved default
-(built-in and normal looks 100 %, converted looks start at 70 %), set with the **Strength** /
+(every look starts at 100 %), set with the **Strength** /
 **Change input type** button on the LUTs page. Automatic runs, previews and the Compare page use that default.
 The photo and video editors start at it, and their Strength slider changes it just for that run.
 
@@ -160,6 +160,28 @@ strength from ISO 6400. A photo without an ISO gets half. So one recipe can clea
 photos untouched. Untick it for a fixed strength. The editor shows the photo's ISO and the strength applied.
 Grain is added afterwards, so you can trade digital noise for film grain. It adds a few seconds per 16 MP photo.
 Photos only (not videos).
+
+**Editing tools** (all optional and off by default; they only change the finished copy, never the original,
+and every tab has a Reset)
+
+* **Crop** (Crop tab): drag the box on the photo; fixed ratios Free, Original, 1:1, 4:5, 5:4, 3:2, 2:3, 4:3, 3:4,
+  16:9, 9:16 and 65:24, plus 90° turns and mirroring. While the Crop tab is open you see the whole photo with the
+  box; the crop shows when you leave the tab. **Reset** (or Reset all) gives back the whole photo. A recipe can
+  hold a ratio: on another photo the box is centred and fitted to that ratio. Apply to set copies the crop only
+  when "Crop and straighten" is ticked.
+* **Straighten** (Crop tab, ±20°): levels a tilted horizon; the picture zooms in just enough to hide the corners.
+* **Lens correction** (Crop tab): Distortion straightens lines a lens bends outwards (barrel) or inwards
+  (pincushion); Corner shading brightens dark corners.
+* **Auto white balance / Auto exposure** (Light tab): one-tap fixes measured on the (cropped) photo before the look.
+  Auto exposure never brightens so far that new highlights clip. The manual sliders still work on top.
+* **Tone curve** (Tone tab): RGB or single channels; drag points, tap to add, double-tap to remove. Presets:
+  Faded blacks, Soft highlights, Gentle S, Matte film. Applied after the LUT.
+* **Single colours (HSL)** and **Split toning** (Colour tab): hue, saturation and brightness for eight colours;
+  tint highlights and shadows with a balance slider. After the LUT.
+* **Sharpening** and **Clarity** (Detail tab): sharpening works at full size (judge it in the 100 % view);
+  clarity adds or softens local contrast in the midtones.
+* Order: crop/straighten/lens → noise reduction → sharpening → auto fixes, exposure, white balance → halation/bloom
+  → clarity → LUT → tone curve → HSL → split toning → vignette → grain → border. Photos only (not videos).
 
 **Halation and bloom** (Glow tab, worked out in linear light before the LUT)
 
@@ -190,7 +212,7 @@ intensity at full size; the pattern itself is new).
   never makes your borders smaller. By default the format turns with the photo (3:2 on a portrait photo is 2:3);
   choose "Always portrait" or "Always landscape" to fix it. The panel shows the extra size.
 * Presets: Thin white, Classic print, Instant photo (wide bottom), Black film edge. All freely adjustable.
-* The photo is never cropped, covered or shrunk. The final size in pixels shows under the preview, and the
+* The border never crops, covers or shrinks the photo (cropping is the Crop tab's job). The final size in pixels shows under the preview, and the
   JPEG's EXIF width and height are set to the new size.
 
 **Apply to set** (editor button)
@@ -198,8 +220,9 @@ intensity at full size; the pattern itself is new).
 1. Choose the photos: everything from the same day, the whole manual album, or hand-picked. Already processed
    photos are only included with **Reprocess** (they must be back in the manual album, because LUT Studio
    only ever touches photos in its input albums).
-2. Tick what to copy: LUT and strength, exposure, white balance, halation/bloom, grain, vignette, border.
-   Exposure and white balance are unticked by default, so each photo keeps its own light. Unticked settings
+2. Tick what to copy: LUT and strength, exposure, white balance, halation/bloom, grain, vignette, border,
+   crop and straighten, lens correction, auto fixes, sharpening/clarity, tone curve, single colours, split toning.
+   Exposure, white balance and crop are unticked by default, so each photo keeps its own light and framing. Unticked settings
    come from the recipe selected in the editor.
 3. **Show preview**: a grid of every photo with its result. Untick photos to leave them out; **Adjust** changes
    exposure and white balance of a single photo.

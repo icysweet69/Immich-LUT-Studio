@@ -12,6 +12,15 @@
       "border": {"top", "bottom", "left", "right", "unit", "link", "color",
                  "line", "line_color", "radius", "outer_radius", "corner_bg",
                  "format", "orient"},                   # radius = photo corners, outer_radius = card corners
+      # 0.14.0 editing tools, all optional and off by default:
+      "crop": {"x", "y", "w", "h", "aspect"},            # 0..1 of the straightened photo; aspect "free"/"original"/"4:5"...
+      "rotate": {"angle", "quarter", "flip_h", "flip_v"},  # straighten -45..45 deg, quarter turns 0..3
+      "lens": {"distortion", "vignetting"},             # -100..100 (+ = fixes barrel), 0..100
+      "auto": {"wb", "exposure"},                       # one-tap fixes, bool
+      "detail": {"sharpen", "radius", "clarity"},       # 0..100, 0..100, -100..100
+      "curve": {"rgb", "r", "g", "b"},                  # point lists [[x, y], ...] in 0..1
+      "hsl": {"<band>_h", "<band>_s", "<band>_l"},       # -100..100 for 8 colour bands
+      "split": {"hi_hue", "hi_sat", "sh_hue", "sh_sat", "balance"},
     }
 
 Every effect is off by default (strength 0, borders 0, format "free"); with all of them
@@ -34,6 +43,20 @@ DEFAULTS = {
                "color": "#ffffff", "line": 0.0, "line_color": "#1a1a1a", "radius": 0.0,
                "outer_radius": 0.0, "corner_bg": "#000000", "format": "free", "orient": "auto"},
 }
+HSL_BANDS = ("red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta")
+CURVE_ID = [[0.0, 0.0], [1.0, 1.0]]
+DEFAULTS.update({
+    "crop": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "aspect": "free"},
+    "rotate": {"angle": 0.0, "quarter": 0, "flip_h": False, "flip_v": False},
+    "lens": {"distortion": 0.0, "vignetting": 0.0},
+    "auto": {"wb": False, "exposure": False},
+    "detail": {"sharpen": 0.0, "radius": 30.0, "clarity": 0.0},
+    "curve": {k: copy.deepcopy(CURVE_ID) for k in ("rgb", "r", "g", "b")},
+    "hsl": {f"{b}_{c}": 0.0 for b in HSL_BANDS for c in "hsl"},
+    "split": {"hi_hue": 45.0, "hi_sat": 0.0, "sh_hue": 200.0, "sh_sat": 0.0, "balance": 0.0},
+})
+ASPECTS = {"free": None, "original": None, "1:1": 1.0, "4:5": 4 / 5, "5:4": 5 / 4, "3:2": 3 / 2, "2:3": 2 / 3,
+           "4:3": 4 / 3, "3:4": 3 / 4, "16:9": 16 / 9, "9:16": 9 / 16, "65:24": 65 / 24}
 FORMATS = {"free": None, "1:1": 1.0, "4:5": 4 / 5, "3:2": 3 / 2, "9:16": 9 / 16}
 LINKS = ("all", "pairs", "none")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -95,7 +118,94 @@ def clean(s, lut=None):
     bd["line_color"] = _color(b.get("line_color"), DEFAULTS["border"]["line_color"])
     bd["format"] = b.get("format") if b.get("format") in FORMATS else "free"
     bd["orient"] = b.get("orient") if b.get("orient") in ("auto", "portrait", "landscape") else "auto"
+    _clean_tools(s, d)
     return d
+
+
+def _part(s, k):
+    return s.get(k) if isinstance(s.get(k), dict) else {}
+
+
+def _curve(pts):
+    """Sorted list of 2..16 points in 0..1 with distinct x; anything odd -> straight line."""
+    out = []
+    for p in (pts[:16] if isinstance(pts, list) else []):
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            continue
+        x, y = _num(p[0], 0, 1, -1), _num(p[1], 0, 1, -1)
+        if x >= 0 and y >= 0:
+            out.append([round(x, 4), round(y, 4)])
+    out.sort()
+    ded = []
+    for p in out:
+        if ded and p[0] - ded[-1][0] < 0.01:
+            continue
+        ded.append(p)
+    return ded if len(ded) >= 2 else copy.deepcopy(CURVE_ID)
+
+
+def _clean_tools(s, d):
+    c, cd = _part(s, "crop"), d["crop"]
+    cd["w"] = _num(c.get("w", 1), 0.02, 1, 1)
+    cd["h"] = _num(c.get("h", 1), 0.02, 1, 1)
+    cd["x"] = _num(c.get("x", 0), 0, 1 - cd["w"], 0)
+    cd["y"] = _num(c.get("y", 0), 0, 1 - cd["h"], 0)
+    for k in ("x", "y", "w", "h"):
+        cd[k] = round(cd[k], 5)
+    cd["aspect"] = c.get("aspect") if c.get("aspect") in ASPECTS else "free"
+    r, rd = _part(s, "rotate"), d["rotate"]
+    rd["angle"] = round(_num(r.get("angle", 0), -45, 45, 0), 2)
+    try:
+        rd["quarter"] = int(r.get("quarter", 0)) % 4
+    except (TypeError, ValueError):
+        rd["quarter"] = 0
+    rd["flip_h"] = r.get("flip_h") is True
+    rd["flip_v"] = r.get("flip_v") is True
+    ln = _part(s, "lens")
+    d["lens"]["distortion"] = _num(ln.get("distortion", 0), -100, 100, 0)
+    d["lens"]["vignetting"] = _num(ln.get("vignetting", 0), 0, 100, 0)
+    a = _part(s, "auto")
+    d["auto"] = {"wb": a.get("wb") is True, "exposure": a.get("exposure") is True}
+    dt = _part(s, "detail")
+    d["detail"]["sharpen"] = _num(dt.get("sharpen", 0), 0, 100, 0)
+    d["detail"]["radius"] = _num(dt.get("radius", 30), 0, 100, 30)
+    d["detail"]["clarity"] = _num(dt.get("clarity", 0), -100, 100, 0)
+    cv = _part(s, "curve")
+    for k in d["curve"]:
+        if k in cv:
+            d["curve"][k] = _curve(cv[k])
+    h = _part(s, "hsl")
+    for k in d["hsl"]:
+        d["hsl"][k] = _num(h.get(k, 0), -100, 100, 0)
+    sp, sd = _part(s, "split"), d["split"]
+    for k in ("hi_hue", "sh_hue"):
+        sd[k] = _num(sp.get(k, sd[k]), 0, 360, sd[k])
+    for k in ("hi_sat", "sh_sat"):
+        sd[k] = _num(sp.get(k, 0), 0, 100, 0)
+    sd["balance"] = _num(sp.get("balance", 0), -100, 100, 0)
+
+
+def has_geometry(s):
+    c, r, ln = s["crop"], s["rotate"], s["lens"]
+    return (c["w"] < 1 or c["h"] < 1 or c["aspect"] not in ("free", "original") or r["angle"] != 0
+            or r["quarter"] or r["flip_h"] or r["flip_v"] or ln["distortion"] != 0 or ln["vignetting"] > 0)
+
+
+def has_curve(s):
+    return any(v != CURVE_ID for v in s["curve"].values())
+
+
+def has_hsl(s):
+    return any(v != 0 for v in s["hsl"].values())
+
+
+def has_split(s):
+    return s["split"]["hi_sat"] > 0 or s["split"]["sh_sat"] > 0
+
+
+def geometry_only(s):
+    """Just the crop / rotate / lens part (for the "before" picture, so both halves line up)."""
+    return {k: copy.deepcopy(s[k]) for k in ("crop", "rotate", "lens")}
 
 
 def has_border(s):
@@ -133,6 +243,31 @@ def summary(s):
             parts.append(f"{k} {s[k]['strength']:g}")
     if s["vignette"]:
         parts.append(f"vignette {s['vignette']:g}")
+    if s["crop"]["w"] < 1 or s["crop"]["h"] < 1 or s["crop"]["aspect"] not in ("free", "original"):
+        parts.append("crop" + (f" {s['crop']['aspect']}" if s["crop"]["aspect"] not in ("free", "original") else ""))
+    r = s["rotate"]
+    if r["angle"]:
+        parts.append(f"straightened {r['angle']:+g}°")
+    if r["quarter"]:
+        parts.append(f"turned {r['quarter'] * 90}°")
+    if r["flip_h"] or r["flip_v"]:
+        parts.append("flipped")
+    if s["lens"]["distortion"] or s["lens"]["vignetting"]:
+        parts.append("lens fix")
+    if s["auto"]["wb"]:
+        parts.append("auto WB")
+    if s["auto"]["exposure"]:
+        parts.append("auto exposure")
+    if s["detail"]["sharpen"]:
+        parts.append(f"sharpen {s['detail']['sharpen']:g}")
+    if s["detail"]["clarity"]:
+        parts.append(f"clarity {s['detail']['clarity']:+g}")
+    if has_curve(s):
+        parts.append("tone curve")
+    if has_hsl(s):
+        parts.append("HSL")
+    if has_split(s):
+        parts.append("split toning")
     if has_border(s):
         parts.append("border")
     return ", ".join(parts)
@@ -147,6 +282,13 @@ COPY_GROUPS = {
     "grain": ("grain",),
     "vignette": ("vignette",),
     "border": ("border",),
+    "crop": ("crop", "rotate"),
+    "lens": ("lens",),
+    "auto": ("auto",),
+    "detail": ("detail",),
+    "curve": ("curve",),
+    "hsl": ("hsl",),
+    "split": ("split",),
 }
 
 

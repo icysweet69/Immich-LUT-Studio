@@ -2,6 +2,31 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.14.0] - 2026-12-19
+
+### Added
+- **Editing tools**, every one optional, off by default and non-destructive (only the finished copy changes; the
+  original is never touched; each tab has a Reset, and processed results can still be undone in History):
+  - **Crop** with a box on the photo and fixed ratios (Free, Original, 1:1, 4:5, 5:4, 3:2, 2:3, 4:3, 3:4, 16:9,
+    9:16, 65:24), 90° turns and mirroring (new Crop tab).
+  - **Straighten** (±20°, zooms in just enough to hide the corners) and **lens correction** (distortion,
+    corner shading).
+  - **Auto white balance** and **auto exposure** (Light tab), measured on the cropped photo, before the look.
+  - **Tone curve** (Tone tab): RGB and per channel, drag/add/remove points, presets (Faded blacks, Soft
+    highlights, Gentle S, Matte film).
+  - **Single colours (HSL)** for eight colours and **split toning** (Colour tab).
+  - **Sharpening** and **clarity** (Detail tab).
+  - All of it is stored in recipes and history, works in previews, the 100 % view, manual, set and automatic
+    runs, and can be copied with Apply to set. Photos only.
+- **LUT groups**: fold a group on the LUTs page (remembered per device) and an **In editor** switch per group to
+  hide its LUTs from the photo editor.
+
+### Changed
+- Uploaded log LUTs now start at **100 % strength** like every other LUT (was 70 %). Log LUTs still at the old
+  70 % default (exactly 70 %) are raised to 100 % once on start-up; any other strength is kept.
+- Editor settings panel: tabs in two rows (there are nine now), wider panel on large screens, recipe name no
+  longer cut off.
+
 ## [0.13.0] - 2026-12-18
 
 ### Added
