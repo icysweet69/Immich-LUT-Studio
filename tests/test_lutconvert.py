@@ -47,7 +47,7 @@ def test_identity_numbers():
     gi = float(lc.linear_to_srgb(0.18))
     for kind, black, grey, white in (("cineon", 0.093, 0.457, 0.670), ("logc3", 0.093, 0.391, 0.571)):
         lut_id = upload(f"ident_{kind}.cube", IDENTITY, kind, 0.0)
-        assert luts.get_meta(lut_id) == {"input": kind, "ev": 0.0, "strength": 70.0}
+        assert luts.get_meta(lut_id) == {"input": kind, "ev": 0.0, "strength": 100.0}
         for v, want in ((0.0, black), (gi, grey), (1.0, white)):
             got = lookup(lut_id, [v, v, v])
             assert np.allclose(got, want, atol=0.0015), (kind, v, got, want)
@@ -109,7 +109,7 @@ def test_reconvert_same_file_no_stacking():
     assert open(path, "rb").read() == TINTED
     assert luts.get_meta(lut_id)["strength"] == 100.0
     luts.apply_input_type(lut_id, "cineon", 0.35)
-    assert open(path, "rb").read() == first and luts.get_meta(lut_id)["strength"] == 70.0
+    assert open(path, "rb").read() == first and luts.get_meta(lut_id)["strength"] == 100.0
     # an old (pre-0.6.0) normal LUT without a kept original can be converted later
     os.remove(os.path.join(luts.ORIG_DIR, "plain.cube"))
     luts.apply_input_type("user:plain.cube", "cineon", 0.35)
@@ -194,7 +194,7 @@ def test_strength_blend():
     half = processing.render(lin, lut, {"strength": 50}).astype(int)
     assert np.array_equal(zero, none)
     assert np.abs(half - (none + full) / 2).max() <= 1
-    assert luts.with_strength(lut_id, {})["strength"] == 70.0
+    assert luts.with_strength(lut_id, {})["strength"] == 100.0
     assert luts.with_strength(lut_id, {"strength": 40})["strength"] == 40
     # video bakes the same blend into its .cube
     from app import video
@@ -227,7 +227,7 @@ def test_restart_and_migration():
             ) % (ROOT, DATA, os.environ["BUILTIN_LUT_DIR"])
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split()
     here = round(float(luts.load("user:again.cube").table.mean()), 6)
-    assert out == ["cineon", "0.35", "70.0", "True", "0.5", "cineon", str(here)], out
+    assert out == ["cineon", "0.35", "100.0", "True", "0.5", "cineon", str(here)], out
 
 
 OLD = os.environ.get("ILS_OLD_APP")  # path to the 0.5.0 project folder, for byte parity

@@ -408,7 +408,11 @@ body.editing .settings { flex: none; position: static; border-radius: 16px 16px 
 body.editing .ptabs { display: flex; }
 body.editing .settings .group { display: none; border: 0; padding: 8px 0 0; height: 176px; overflow-y: auto; }
 body.editing .settings[data-ptab=look] .group[data-group=look],
+body.editing .settings[data-ptab=crop] .group[data-group=crop],
 body.editing .settings[data-ptab=light] .group[data-group=light],
+body.editing .settings[data-ptab=tone] .group[data-group=tone],
+body.editing .settings[data-ptab=colour] .group[data-group=colour],
+body.editing .settings[data-ptab=detail] .group[data-group=detail],
 body.editing .settings[data-ptab=glow] .group[data-group=glow],
 body.editing .settings[data-ptab=film] .group[data-group=film],
 body.editing .settings[data-ptab=border] .group[data-group=border] { display: block; }
@@ -660,7 +664,9 @@ body.editing .editor-actions #setOpen { padding-left: 10px; padding-right: 10px;
 #settings .group { display: none; border-bottom: 0; }
 #settings[data-ptab=look] .group[data-group=look], #settings[data-ptab=light] .group[data-group=light],
 #settings[data-ptab=glow] .group[data-group=glow], #settings[data-ptab=film] .group[data-group=film],
-#settings[data-ptab=border] .group[data-group=border] { display: block; }
+#settings[data-ptab=border] .group[data-group=border], #settings[data-ptab=crop] .group[data-group=crop],
+#settings[data-ptab=tone] .group[data-group=tone], #settings[data-ptab=colour] .group[data-group=colour],
+#settings[data-ptab=detail] .group[data-group=detail] { display: block; }
 #editor .panel.settings { max-height: calc(100vh - var(--header-h, 60px) - 32px); overflow-y: auto; }
 @media (max-width: 900px) { #editor .panel.settings { max-height: none; } }
 body.editing #editor .panel.settings { max-height: none; overflow: visible; }
@@ -828,3 +834,75 @@ body.lut-drag .lgroup { border-style: dashed; }
   .lr-act { grid-column: 1 / -1; justify-content: flex-start; }
 }
 .rec-title { flex-wrap: wrap; } .rec-auto { margin-left: auto; font-size: 11px; }
+
+/* ---- 0.14.0: collapsible LUT groups, "In editor" switch ---- */
+.lg-fold { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; box-shadow: none; padding: 2px 4px 2px 0; min-height: 0; color: var(--text); font: inherit; cursor: pointer; }
+.lg-fold:hover { filter: none; color: var(--accent2); }
+.lg-fold .chev { display: inline-block; font-size: 12px; color: var(--muted); transition: transform .15s; }
+.lgroup.shut .lg-fold .chev { transform: rotate(-90deg); }
+.lgroup.shut .lg-list { display: none; }
+.lgroup.shut .lg-head { border-bottom: 0; }
+.lgroup.off .lg-head b { opacity: .6; }
+.lg-show { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+
+/* ---- 0.14.0: nine settings tabs, wider panel, crop box, tone curve, colour bands ---- */
+/* desktop/tablet: tabs in two rows instead of one squeezed row */
+#settings .ptabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 16px; }
+#settings .ptabs button { padding: 6px 2px; font-size: 13px; white-space: nowrap; }
+/* phone: one row that scrolls sideways */
+body.editing #settings .ptabs { display: flex; overflow-x: auto; scrollbar-width: none; border-radius: 999px; }
+body.editing #settings .ptabs::-webkit-scrollbar { display: none; }
+body.editing #settings .ptabs button { flex: none; padding: 6px 12px; }
+@media (min-width: 1200px) { body.ws #manual { --ws-panel: 400px; } }
+/* recipe picker: label above, so the recipe's name is not cut off */
+#settings .recipe-bar { grid-template-columns: minmax(0, 1fr) auto; }
+#settings .recipe-bar label { grid-column: 1 / -1; }
+#settings .recipe-bar select { width: 100%; }
+body.ws #editor .panel.settings { overflow-x: hidden; }
+.slider[hidden] { display: none; }
+
+.crop-aspects { margin-top: 6px; }
+.crop-aspects .chip { min-height: 28px; padding: 3px 9px; font-size: 12.5px; }
+.crop-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.crop-btns .on { color: var(--accent2); border-color: var(--accent); }
+.auto-opt { display: flex; margin: 6px 0 2px; font-size: 13.5px; }
+.compare.cropping { cursor: default; touch-action: none; }
+.compare.cropping .before, .compare.cropping .bar, .compare.cropping .label { display: none; }
+.crop-ov { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+.crop-rect { position: absolute; box-shadow: 0 0 0 9999px #000a; outline: 1.5px solid #fffd; cursor: move; touch-action: none; }
+.crop-grid { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent calc(33.33% - .5px), #fff6 calc(33.33% - .5px), #fff6 calc(33.33% + .5px), transparent calc(33.33% + .5px),
+    transparent calc(66.66% - .5px), #fff6 calc(66.66% - .5px), #fff6 calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+  linear-gradient(transparent calc(33.33% - .5px), #fff6 calc(33.33% - .5px), #fff6 calc(33.33% + .5px), transparent calc(33.33% + .5px),
+    transparent calc(66.66% - .5px), #fff6 calc(66.66% - .5px), #fff6 calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+.crop-rect i { position: absolute; width: 22px; height: 22px; border: 0 solid #fff; }
+.crop-rect i[data-ch=nw] { left: -3px; top: -3px; border-width: 4px 0 0 4px; cursor: nwse-resize; }
+.crop-rect i[data-ch=ne] { right: -3px; top: -3px; border-width: 4px 4px 0 0; cursor: nesw-resize; }
+.crop-rect i[data-ch=sw] { left: -3px; bottom: -3px; border-width: 0 0 4px 4px; cursor: nesw-resize; }
+.crop-rect i[data-ch=se] { right: -3px; bottom: -3px; border-width: 0 4px 4px 0; cursor: nwse-resize; }
+.crop-rect i[data-ch=n], .crop-rect i[data-ch=s] { left: calc(50% - 14px); width: 28px; height: 14px; cursor: ns-resize; }
+.crop-rect i[data-ch=n] { top: -3px; border-top-width: 4px; } .crop-rect i[data-ch=s] { bottom: -3px; border-bottom-width: 4px; }
+.crop-rect i[data-ch=w], .crop-rect i[data-ch=e] { top: calc(50% - 14px); height: 28px; width: 14px; cursor: ew-resize; }
+.crop-rect i[data-ch=w] { left: -3px; border-left-width: 4px; } .crop-rect i[data-ch=e] { right: -3px; border-right-width: 4px; }
+.crop-rect.locked i[data-ch=n], .crop-rect.locked i[data-ch=s], .crop-rect.locked i[data-ch=w], .crop-rect.locked i[data-ch=e] { display: none; }
+@media (pointer: coarse) { .crop-rect i[data-ch=nw], .crop-rect i[data-ch=ne], .crop-rect i[data-ch=sw], .crop-rect i[data-ch=se] { width: 30px; height: 30px; } }
+
+#curveCh { margin: 8px 0; }
+#curveCh button.changed::after { content: " •"; color: var(--accent); }
+.curve-box { width: 100%; max-width: 320px; aspect-ratio: 1; margin: 2px auto 8px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; }
+#curveCv { width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+body.editing .curve-box { max-width: 150px; margin: 0 auto 4px; }
+body.editing #settings[data-ptab=tone] .group[data-group=tone] { display: grid; grid-template-columns: 150px minmax(0, 1fr);
+  grid-template-areas: "cv ch" "cv pr"; grid-template-rows: auto 1fr; gap: 6px 10px; align-content: start; }
+body.editing .group[data-group=tone] > .group-head { display: none; }
+body.editing .group[data-group=tone] > #curveCh { grid-area: ch; margin: 0; justify-self: start; }
+body.editing .group[data-group=tone] > .curve-box { grid-area: cv; margin: 0; }
+body.editing .group[data-group=tone] > .finishes { grid-area: pr; flex-wrap: wrap; align-content: start; }
+body.editing #curveCh button { padding: 3px 7px; }
+.bands { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
+.band { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; background: var(--c); border: 2px solid transparent; box-shadow: 0 0 0 1px var(--line2); position: relative; }
+.band:hover { filter: brightness(1.1); }
+.band.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.band.changed::after { content: ""; position: absolute; right: -3px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--panel); }
+#hslName { margin: 6px 0 0; }
+.r-split-hi_hue, .r-split-sh_hue { background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) center / 100% 6px no-repeat !important; }

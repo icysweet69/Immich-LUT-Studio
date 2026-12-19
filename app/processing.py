@@ -2,10 +2,12 @@
 
 Pipeline (render):
   RAW -> neutral linear conversion (camera white balance, no auto brightness)
-      -> noise reduction (optional, scaled by the photo's ISO)
-      -> exposure / white-balance sliders (linear light)
+      -> crop / straighten / lens correction (tools.apply_geometry, done by the caller)
+      -> noise reduction (optional, scaled by the photo's ISO) -> sharpening
+      -> auto white balance / exposure + exposure / white-balance sliders (linear light)
       -> halation and bloom (linear light)
-      -> sRGB -> LUT (with strength) -> vignette -> grain -> border -> JPEG
+      -> sRGB -> clarity -> LUT (with strength) -> tone curve -> HSL -> split toning
+      -> vignette -> grain -> border -> JPEG
 """
 import hashlib
 import os
@@ -15,7 +17,7 @@ from collections import OrderedDict
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import config
+from . import config, tools
 
 ROWS = 256  # process big images in strips to keep memory low
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
@@ -452,7 +454,9 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
               passes its box), context = whole-photo linear image for halation/bloom when
               lin is only a crop. border=False leaves the border out (crops).
     iso     = the photo's ISO, for noise reduction that follows ISO (None = unknown).
-    Order: noise reduction -> exposure/WB -> halation/bloom -> sRGB -> LUT -> vignette -> grain -> border.
+    Order: noise reduction -> sharpen -> auto + exposure/WB -> halation/bloom -> sRGB -> clarity
+    -> LUT -> curve/HSL/split toning -> vignette -> grain -> border. Crop/rotate/lens correction
+    happen before (tools.apply_geometry); frame is then the cropped photo's full size.
     """
     s = clean_settings(settings)
     h, w = lin.shape[:2]
@@ -466,6 +470,17 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
         lin = denoise(lin, dn, h / max(1.0, y1 - y0))
         if context is not None:
             context = denoise(context, dn, context.shape[0] / fh)
+    lin = tools.sharpen(lin, s, h / max(1.0, y1 - y0), _blur)
+    wb = wb * tools.auto_gain(lin if context is None else context, s, wb)
+
+    clar = s["detail"]["clarity"] / 100.0
+    if clar:
+        src = lin if context is None else context
+        f = min(1.0, tools.CLARITY_SIDE / min(src.shape[:2]))
+        small = resize_linear(src, max(16, int(max(src.shape[:2]) * f))) if f < 1 else src
+        clayer = tools.clarity_layer(_linear_to_srgb(small * wb), _blur)
+        csx, csy = clayer.shape[1] / fw, clayer.shape[0] / fh
+    ptools = tools.prepare(s)
 
     glow = glow_layer(lin if context is None else context, wb, s)
     if glow is not None:
@@ -493,8 +508,13 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
             gbox = (x0 * gsx, fy0 * gsy, x1 * gsx, fy1 * gsy)
             block += np.maximum(_resize_rgb(glow, (w, r1 - r0), box=gbox), 0.0)
         block = _linear_to_srgb(block)
+        if clar:
+            cbase = _resize_f(clayer, (w, r1 - r0), box=(x0 * csx, fy0 * csy, x1 * csx, fy1 * csy))
+            block = np.clip(tools.apply_clarity(block, cbase, clar), 0.0, 1.0)
         if lut is not None:
             block = apply_look(block.reshape(-1, 3), lut, strength).reshape(block.shape)
+        if ptools:
+            block = tools.colour_tools(block, ptools)
         if vig > 0:
             ys = (y0 + np.arange(r0, r1, dtype=np.float32) * ((y1 - y0) / h) - fh / 2) / (fh / 2) * aspect
             d = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(1 + aspect ** 2)

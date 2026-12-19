@@ -120,7 +120,7 @@ def get_meta(lut_id):
     m = dict(_all_meta().get(lut_id) or {})
     kind = m.get("input") if m.get("input") in lutconvert.INPUT_TYPES else "normal"
     try:
-        strength = float(m.get("strength", 100 if kind == "normal" else 70))
+        strength = float(m.get("strength", 100))
     except (TypeError, ValueError):
         strength = 100.0
     return {"input": kind, "ev": lutconvert.clean_ev(m.get("ev", 0)),
@@ -135,6 +135,24 @@ def set_meta(lut_id, **changes):
         allm[lut_id] = m
         db.set_setting("lut_meta", allm)
     return m
+
+
+def upgrade_log_strength():
+    """0.14.0: imported LUTs default to 100 % strength. Log LUTs still at the old 70 %
+    default are raised to 100 % once (a value you picked yourself is left alone)."""
+    if db.get_setting("lut_strength_100", False):
+        return 0
+    n = 0
+    with _meta_lock:
+        allm = _all_meta()
+        for m in allm.values():
+            if isinstance(m, dict) and m.get("input", "normal") != "normal" and m.get("strength") == 70.0:
+                m["strength"] = 100.0
+                n += 1
+        if n:
+            db.set_setting("lut_meta", allm)
+    db.set_setting("lut_strength_100", True)
+    return n
 
 
 def drop_meta(lut_id):
@@ -210,7 +228,6 @@ def apply_input_type(lut_id, kind, ev=None, strength=None):
     if not os.path.isfile(orig):  # first change: keep the current (unconverted) file as the original
         with open(path, "rb") as f:
             _write_atomic(orig, f.read())
-    old = get_meta(lut_id)
     if kind == "normal":
         ev = 0.0
         if src is None:
@@ -225,8 +242,6 @@ def apply_input_type(lut_id, kind, ev=None, strength=None):
     _write_atomic(path, data)
     with _cache_lock:
         _cache.pop(lut_id, None)
-    if strength is None and old["input"] != kind and (kind == "normal") != (old["input"] == "normal"):
-        strength = 100.0 if kind == "normal" else 70.0
     return set_meta(lut_id, input=kind, ev=ev,
                     strength=None if strength is None else min(100.0, max(0.0, float(strength))))
 
@@ -295,9 +310,11 @@ GROUP_ID = re.compile(r"^[a-z0-9]{1,16}$")
 
 
 def get_groups():
-    """{"groups": [{"id", "name"}], "assign": {lut_id: group_id}}, in the user's order."""
+    """{"groups": [{"id", "name", "hidden"}], "assign": {lut_id: group_id}}, in the user's order.
+    hidden = the group's LUTs are not offered in the photo editor (they stay usable elsewhere)."""
     g = db.get_setting("lut_groups") or {}
-    groups = [x for x in g.get("groups", []) if isinstance(x, dict) and GROUP_ID.match(str(x.get("id", "")))]
+    groups = [{"id": x["id"], "name": x.get("name", ""), "hidden": x.get("hidden") is True}
+              for x in g.get("groups", []) if isinstance(x, dict) and GROUP_ID.match(str(x.get("id", "")))]
     ids = {x["id"] for x in groups}
     assign = {k: v for k, v in (g.get("assign") or {}).items() if v in ids}
     return {"groups": groups, "assign": assign}
@@ -316,7 +333,7 @@ def save_groups(groups, assign):
         if name.lower() in {c["name"].lower() for c in clean}:
             raise ValueError(f"There is already a group called '{name}'")
         seen.add(gid)
-        clean.append({"id": gid, "name": name})
+        clean.append({"id": gid, "name": name, "hidden": x.get("hidden") is True})
     if len(clean) > 50:
         raise ValueError("At most 50 groups")
     amap = {}
