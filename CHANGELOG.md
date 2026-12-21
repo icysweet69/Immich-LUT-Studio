@@ -24,6 +24,9 @@ All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
   restarts.
 - Install instructions in the README: clone, `./update.sh`, open the page.
 
+### Fixed
+- Editor: picking a LUT no longer makes the LUT list jump back to the start in some browsers.
+
 ## [0.14.0] - 2026-12-19
 
 ### Added

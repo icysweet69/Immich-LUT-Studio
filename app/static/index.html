@@ -902,10 +902,14 @@ function renderLooks() {
   const shown = lutsInOrder().filter(l => l.id === cur || (!hiddenG.has(groupOf(l.id)) && (!lg2 || groupOf(l.id) === (lg2 === '-' ? '' : lg2))));
   const items = [{id: '', name: 'No LUT', source: 'none'}, ...shown];
   const missing = cur && !state.luts.some(l => l.id === cur) ? [{id: cur, name: lutName(cur) + ' (missing)', source: 'missing'}] : [];
-  $('#lookList').innerHTML = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
+  // Keep the list where it was: rebuilding it resets its scroll position in some browsers (Safari, Firefox),
+  // so the LUT you just picked jumped out of view.
+  const list = $('#lookList'), keep = [list.scrollTop, list.scrollLeft];
+  list.innerHTML = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
       class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''} ${l.source === 'missing' ? 'missing' : ''}" data-look="${esc(l.id)}">
       <span class="nm">${esc(l.name)}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Used by the favourite recipe">★</span>' : ''}
       ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
+  [list.scrollTop, list.scrollLeft] = keep;
   document.querySelectorAll('#lookList .look').forEach(b => b.onclick = () => {
     state.s.lut = b.dataset.look || null; state.s.strength = state.s.lut ? lutStrength(state.s.lut) : null;
     afterChange();
