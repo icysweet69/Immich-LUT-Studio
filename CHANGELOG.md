@@ -2,6 +2,24 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.17.0] - 2026-12-21
+
+### Added
+- **Lightroom-style tools**, all optional and off by default (existing recipes look exactly the same):
+  - Light tab: **Contrast, Highlights, Shadows, Whites, Blacks** (before the look).
+  - Detail tab: **Texture** (medium detail, ±) and **Dehaze** (removes haze, or adds it below 0).
+  - Tone tab: **parametric curve** (Highlights, Lights, Darks, Shadows and three region splits), before the point curve.
+  - Colour tab: split toning became full **colour grading**: Shadows, Midtones, Highlights and Global wheels,
+    each with amount, colour and brightness, plus Blending and Balance. **Calibration**: red, green and blue
+    primary hue and saturation, and shadow tint.
+  - Film tab: **vignette** now goes to −100 (lighter corners) and has Midpoint, Roundness, Feather and Highlights;
+    **grain roughness** (50 = the grain so far).
+  - Apply to set can copy the new groups ("Contrast, highlights, …", "Calibration").
+### Changed
+- **Lightroom import** maps to the new tools instead of approximating: tone sliders 1:1, parametric curve kept
+  separate from the point curve, dehaze, texture, every colour grading setting, calibration, vignette shape and
+  lighter vignettes, grain roughness (was mapped to softness). These are no longer listed as skipped.
+
 ## [0.16.0] - 2026-12-21
 
 ### Added

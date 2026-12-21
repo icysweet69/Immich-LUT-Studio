@@ -249,7 +249,7 @@
       <div>
         <div class="eyebrow">Save as many as you like · one ★ is used for automatic runs</div>
         <h2>Recipes</h2>
-        <p class="muted small">A recipe keeps LUT, strength, exposure, white balance, noise reduction, halation, bloom, grain, vignette and border.
+        <p class="muted small">A recipe keeps the LUT and every editor setting: light, tone, colour, detail, glow, film finish and border.
           Keep as many recipes as you want and pick any of them in the editor. The ★ auto recipe is used for everything in <b id="autoNameF"></b> and is where the editor starts.</p>
       </div>
       <div class="actions"><button type="button" id="recNew">+ New recipe</button>
@@ -257,9 +257,9 @@
     </div>
     <div class="panel lut-upload lr-import" id="lrPanel" hidden>
       <p><b>Import Lightroom presets</b> <span class="muted small">(.xmp from Lightroom / Camera Raw, or older .lrtemplate)</span></p>
-      <p class="muted small">Each preset becomes a new recipe. Exposure, white balance, contrast, highlights, shadows, tone curves,
-        HSL, split toning, clarity, sharpening, noise reduction, grain and vignette are translated to LUT Studio's tools, so the
-        result is close to Lightroom, not identical. Adobe profiles, masks, dehaze and texture can't be copied; each import lists what was left out.
+      <p class="muted small">Each preset becomes a new recipe. Exposure, white balance, contrast, highlights, shadows, whites, blacks, point and parametric
+        curves, HSL, colour grading, calibration, texture, clarity, dehaze, sharpening, noise reduction, grain and vignette are translated
+        to LUT Studio's tools, so the result is close to Lightroom, not identical. Adobe profiles and masks can't be copied; each import lists what was left out.
         The files are only read, not kept.</p>
       <div class="up-row">
         <label class="btn ghost">Choose presets
@@ -451,6 +451,7 @@
         <fieldset><legend class="field-label">Copy</legend>
           <label class="radio"><input type="checkbox" data-copy="look" checked> LUT and strength</label>
           <label class="radio"><input type="checkbox" data-copy="exposure"> Exposure</label>
+          <label class="radio"><input type="checkbox" data-copy="basic" checked> Contrast, highlights, shadows, whites, blacks</label>
           <label class="radio"><input type="checkbox" data-copy="wb"> White balance</label>
           <label class="radio"><input type="checkbox" data-copy="denoise" checked> Noise reduction</label>
           <label class="radio"><input type="checkbox" data-copy="glow" checked> Halation / bloom</label>
@@ -460,10 +461,11 @@
           <label class="radio"><input type="checkbox" data-copy="crop"> Crop and straighten</label>
           <label class="radio"><input type="checkbox" data-copy="lens" checked> Lens correction</label>
           <label class="radio"><input type="checkbox" data-copy="auto" checked> Auto fixes</label>
-          <label class="radio"><input type="checkbox" data-copy="detail" checked> Sharpening / clarity</label>
+          <label class="radio"><input type="checkbox" data-copy="detail" checked> Sharpening, texture, clarity, dehaze</label>
           <label class="radio"><input type="checkbox" data-copy="curve" checked> Tone curve</label>
           <label class="radio"><input type="checkbox" data-copy="hsl" checked> Single colours (HSL)</label>
-          <label class="radio"><input type="checkbox" data-copy="split" checked> Split toning</label>
+          <label class="radio"><input type="checkbox" data-copy="split" checked> Colour grading</label>
+          <label class="radio"><input type="checkbox" data-copy="calib" checked> Calibration</label>
           <p class="muted small" id="setBaseNote"></p>
         </fieldset>
       </div>
@@ -583,15 +585,23 @@ const ZERO = () => Object.fromEntries(SLIDERS.map(s => [s[0], 0]));
 
 const DEF = {lut: null, strength: null, exposure: 0, temp: 0, tint: 0, denoise: {strength: 0, iso: true},
   halation: {strength: 0, size: 30, threshold: 70, hue: 30}, bloom: {strength: 0, size: 40},
-  grain: {strength: 0, size: 30, softness: 40, colour: 0}, vignette: 0,
+  grain: {strength: 0, size: 30, softness: 40, colour: 0, roughness: 50}, vignette: 0,
   border: {top: 0, bottom: 0, left: 0, right: 0, unit: 'pct', link: 'all', color: '#ffffff', line: 0,
            line_color: '#1a1a1a', radius: 0, outer_radius: 0,
            corner_bg: '#000000', format: 'free', orient: 'auto'},
   // 0.14.0 tools, all off by default
   crop: {x: 0, y: 0, w: 1, h: 1, aspect: 'free'}, rotate: {angle: 0, quarter: 0, flip_h: false, flip_v: false},
-  lens: {distortion: 0, vignetting: 0, auto: true}, auto: {wb: false, exposure: false}, detail: {sharpen: 0, radius: 30, clarity: 0},
+  lens: {distortion: 0, vignetting: 0, auto: true}, auto: {wb: false, exposure: false},
+  detail: {sharpen: 0, radius: 30, clarity: 0, texture: 0, dehaze: 0},
   curve: {rgb: [[0, 0], [1, 1]], r: [[0, 0], [1, 1]], g: [[0, 0], [1, 1]], b: [[0, 0], [1, 1]]},
-  hsl: {}, split: {hi_hue: 45, hi_sat: 0, sh_hue: 200, sh_sat: 0, balance: 0}};
+  hsl: {}, split: {hi_hue: 45, hi_sat: 0, sh_hue: 200, sh_sat: 0, balance: 0,
+    sh_lum: 0, hi_lum: 0, mid_hue: 30, mid_sat: 0, mid_lum: 0, gl_hue: 30, gl_sat: 0, gl_lum: 0, blending: 50},
+  // 0.17.0 Lightroom-style tools, all off by default
+  basic: {contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0},
+  pcurve: {shadows: 0, darks: 0, lights: 0, highlights: 0, split1: 25, split2: 50, split3: 75},
+  calib: {red_hue: 0, red_sat: 0, green_hue: 0, green_sat: 0, blue_hue: 0, blue_sat: 0, shadow_tint: 0},
+  vig: {midpoint: 50, roundness: 0, feather: 50, highlights: 0}};
+const GRADE_WHEELS = [['sh', 'Shadows'], ['mid', 'Midtones'], ['hi', 'Highlights'], ['gl', 'Global']];
 const HSL_BANDS = [['red', 'Red', '#e5484d'], ['orange', 'Orange', '#f08a24'], ['yellow', 'Yellow', '#e9c53a'], ['green', 'Green', '#46a758'],
   ['aqua', 'Aqua', '#2bb3b1'], ['blue', 'Blue', '#3e7bfa'], ['purple', 'Purple', '#8e4ec6'], ['magenta', 'Magenta', '#d6409f']];
 HSL_BANDS.forEach(([b]) => 'hsl'.split('').forEach(c => DEF.hsl[`${b}_${c}`] = 0));
@@ -620,6 +630,11 @@ const PS = [
   ['exposure', 'Exposure', -2, 2, 0.1, 'light', ['Darker', 'Brighter']],
   ['temp', 'Temperature', -100, 100, 1, 'light', ['Cooler', 'Warmer']],
   ['tint', 'Tint', -100, 100, 1, 'light', ['Green', 'Magenta']],
+  ['basic.contrast', 'Contrast', -100, 100, 1, 'light', ['Flatter', 'Punchier'], 'Tone · before the look, like Lightroom\'s Basic panel'],
+  ['basic.highlights', 'Highlights', -100, 100, 1, 'light', ['Recover', 'Brighter']],
+  ['basic.shadows', 'Shadows', -100, 100, 1, 'light', ['Deeper', 'Open up']],
+  ['basic.whites', 'Whites', -100, 100, 1, 'light', ['Duller', 'Brighter']],
+  ['basic.blacks', 'Blacks', -100, 100, 1, 'light', ['Deeper', 'Lifted']],
   ['denoise.strength', 'Noise reduction', 0, 100, 1, 'light', null, 'Noise reduction · smooths digital noise, colour noise most'],
   ['halation.strength', 'Halation', 0, 100, 1, 'glow', null, 'Halation · red-orange glow around bright lights'],
   ['halation.size', 'Size', 0, 100, 1, 'glow', ['Tight', 'Wide']],
@@ -631,24 +646,44 @@ const PS = [
   ['grain.size', 'Size', 0, 100, 1, 'film', ['Fine', 'Coarse']],
   ['grain.softness', 'Softness', 0, 100, 1, 'film', ['Crisp', 'Soft']],
   ['grain.colour', 'Colour', 0, 100, 1, 'film', ['Mono', 'Colour']],
-  ['vignette', 'Vignette', 0, 100, 1, 'film', null, 'Vignette'],
+  ['grain.roughness', 'Roughness', 0, 100, 1, 'film', ['Even', 'Clumpy']],
+  ['vignette', 'Vignette', -100, 100, 1, 'film', ['Lighter corners', 'Darker corners'], 'Vignette'],
+  ['vig.midpoint', 'Midpoint', 0, 100, 1, 'film', ['Reaches the centre', 'Corners only']],
+  ['vig.roundness', 'Roundness', -100, 0, 1, 'film', ['Frame shape', 'Round']],
+  ['vig.feather', 'Feather', 0, 100, 1, 'film', ['Hard edge', 'Soft']],
+  ['vig.highlights', 'Highlights', 0, 100, 1, 'film', ['Darken all', 'Keep lights bright']],
   ...HSL_BANDS.flatMap(([b, n]) => [[`hsl.${b}_h`, 'Hue', -100, 100, 1, 'colour', null], [`hsl.${b}_s`, 'Saturation', -100, 100, 1, 'colour', ['Less', 'More']],
     [`hsl.${b}_l`, 'Luminance', -100, 100, 1, 'colour', ['Darker', 'Brighter']]]),
-  ['split.hi_sat', 'Highlights', 0, 100, 1, 'colour', null, 'Split toning · tint the highlights and the shadows'],
-  ['split.hi_hue', 'Highlight colour', 0, 360, 1, 'colour', null],
-  ['split.sh_sat', 'Shadows', 0, 100, 1, 'colour', null],
-  ['split.sh_hue', 'Shadow colour', 0, 360, 1, 'colour', null],
+  ...GRADE_WHEELS.flatMap(([w, n]) => [[`split.${w}_sat`, 'Amount', 0, 100, 1, 'colour', null], [`split.${w}_hue`, 'Colour', 0, 360, 1, 'colour', null],
+    [`split.${w}_lum`, 'Brightness', -100, 100, 1, 'colour', ['Darker', 'Brighter']]]),
+  ['split.blending', 'Blending', 0, 100, 1, 'colour', ['Separate', 'Overlapping']],
   ['split.balance', 'Balance', -100, 100, 1, 'colour', ['Shadows', 'Highlights']],
+  ['calib.shadow_tint', 'Shadow tint', -100, 100, 1, 'colour', ['Green', 'Magenta'], 'Calibration · shift the camera\'s red, green and blue primaries'],
+  ['calib.red_hue', 'Red hue', -100, 100, 1, 'colour', ['Magenta', 'Orange']],
+  ['calib.red_sat', 'Red saturation', -100, 100, 1, 'colour', ['Less', 'More']],
+  ['calib.green_hue', 'Green hue', -100, 100, 1, 'colour', ['Yellow', 'Cyan']],
+  ['calib.green_sat', 'Green saturation', -100, 100, 1, 'colour', ['Less', 'More']],
+  ['calib.blue_hue', 'Blue hue', -100, 100, 1, 'colour', ['Cyan', 'Purple']],
+  ['calib.blue_sat', 'Blue saturation', -100, 100, 1, 'colour', ['Less', 'More']],
   ['detail.sharpen', 'Sharpening', 0, 100, 1, 'detail', null, 'Sharpening · crisper fine detail (judge it in the 100 % view)'],
   ['detail.radius', 'Radius', 0, 100, 1, 'detail', ['Fine', 'Wide']],
+  ['detail.texture', 'Texture', -100, 100, 1, 'detail', ['Smoother', 'More texture'], 'Texture · medium detail like skin, leaves and fabric'],
   ['detail.clarity', 'Clarity', -100, 100, 1, 'detail', ['Softer', 'Punchier'], 'Clarity · local contrast in the midtones'],
+  ['detail.dehaze', 'Dehaze', -100, 100, 1, 'detail', ['Add haze', 'Remove haze'], 'Dehaze · cut through haze and mist (or add some)'],
+  ['pcurve.highlights', 'Highlights', -100, 100, 1, 'tone', null, 'Parametric curve · four regions, before the point curve'],
+  ['pcurve.lights', 'Lights', -100, 100, 1, 'tone', null],
+  ['pcurve.darks', 'Darks', -100, 100, 1, 'tone', null],
+  ['pcurve.shadows', 'Shadows', -100, 100, 1, 'tone', null],
+  ['pcurve.split1', 'Shadows | darks split', 5, 85, 1, 'tone', null],
+  ['pcurve.split2', 'Darks | lights split', 10, 90, 1, 'tone', null],
+  ['pcurve.split3', 'Lights | highlights split', 15, 95, 1, 'tone', null],
 ];
 const PGROUPS = [
   ['crop', 'Crop and straighten', 'Only the finished copy is cropped; the original stays untouched. Reset gives back the whole photo at any time.'],
   ['light', 'Light and colour', 'Noise reduction (optional), then the one-tap auto fixes (off unless you tick them), exposure and white balance, before everything else.'],
-  ['tone', 'Tone curve', 'After the LUT. Drag a point, tap the line to add one, double-tap a point to remove it.'],
-  ['colour', 'Colour', 'After the LUT: change single colours, then tint highlights and shadows.'],
-  ['detail', 'Detail', 'Sharpening runs on the full-size photo, so the preview shows less of it than the 100 % view.'],
+  ['tone', 'Tone curve', 'After the LUT. Drag a point, tap the line to add one, double-tap a point to remove it. The parametric curve runs first.'],
+  ['colour', 'Colour', 'Single colours and colour grading run after the LUT; calibration runs before it, on the camera colours.'],
+  ['detail', 'Detail', 'Sharpening and texture run on the full-size photo, so the preview shows less of them than the 100 % view.'],
   ['glow', 'Glow', 'In linear light, before the LUT. Sizes follow the photo, so the preview and the full-size file look the same.'],
   ['film', 'Film finish', 'After the LUT: vignette, then grain (strongest in the midtones, a fixed pattern per photo). Use the 100 % view to judge grain.'],
 ];
@@ -1116,16 +1151,21 @@ function fmt(k, v) {
 function pfmt(path, v) {
   v = +v;
   if (path === 'rotate.angle') return v === 0 ? '0°' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1) + '°';
-  if (/_hue$/.test(path)) return Math.round(v) + '°';
-  if (/^(hsl\.|split\.balance|detail\.clarity|lens\.distortion)/.test(path)) return v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v);
-  if (/^(split\.(hi|sh)_sat|detail\.sharpen|lens\.vignetting)$/.test(path)) return v === 0 ? 'Off' : String(v);
+  if (/^split\.\w+_hue$/.test(path)) return Math.round(v) + '°';
+  if (path === 'vignette' && v < 0) return `−${-v} · lighter`;
+  if (/^pcurve\.split/.test(path)) return v + ' %';
+  if (/^(hsl\.|split\.balance|split\.\w+_lum|detail\.(clarity|texture|dehaze)|lens\.distortion|basic\.|calib\.|pcurve\.|vig\.roundness)/.test(path))
+    return v === 0 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v);
+  if (/^(split\.\w+_sat|detail\.sharpen|lens\.vignetting|vig\.highlights)$/.test(path)) return v === 0 ? 'Off' : String(v);
   if (path === 'exposure' || path === 'temp' || path === 'tint') return fmt(path, v);
   if (/\.strength$|^vignette$/.test(path)) return v === 0 ? 'Off' : `${v} · ${level(v)}`;
   return String(v);
 }
 const pid = path => 'p_' + path.replace('.', '_');
 // Sliders under a switched-off effect are dimmed (their values are kept).
-const EFFECT = {'detail.radius': 'detail.sharpen', 'split.hi_hue': 'split.hi_sat', 'split.sh_hue': 'split.sh_sat'};
+const EFFECT = {'detail.radius': 'detail.sharpen', 'split.hi_hue': 'split.hi_sat', 'split.sh_hue': 'split.sh_sat',
+  'split.mid_hue': 'split.mid_sat', 'split.gl_hue': 'split.gl_sat',
+  'vig.midpoint': 'vignette', 'vig.roundness': 'vignette', 'vig.feather': 'vignette', 'vig.highlights': 'vignette'};
 const effectOf = path => EFFECT[path] || (path.includes('.') && !path.endsWith('.strength') && 'strength' in (DEF[path.split('.')[0]] || {})
   ? path.split('.')[0] + '.strength' : null);
 const ASPECTS = [['free', 'Free'], ['original', 'Original'], ['1:1', '1:1'], ['4:5', '4:5'], ['5:4', '5:4'], ['3:2', '3:2'], ['2:3', '2:3'],
@@ -1166,7 +1206,10 @@ $('#sliders').innerHTML = PGROUPS.map(([g, title, help]) => `
     ${GROUP_TOP[g] || ''}
     ${PS.filter(x => x[5] === g).map(([path, label, min, max, step, , ends, sub]) => `
       ${sub ? `<div class="subhead">${esc(sub)}</div>` : ''}
-      <div class="slider ${min < 0 ? 'centred' : ''} ${effectOf(path) ? 'sub' : ''}" data-path="${path}" ${path.startsWith('hsl.') ? `data-hband="${path.slice(4, -2)}"` : ''}>
+      ${path === 'split.sh_sat' ? `<div class="subhead">Colour grading · tint shadows, midtones and highlights</div>
+      <div class="seg" id="gradeWheels" role="group" aria-label="Colour grading wheel">${GRADE_WHEELS.map(([w, n]) => `<button type="button" data-wheel="${w}">${n}</button>`).join('')}</div>` : ''}
+      <div class="slider ${min < 0 ? 'centred' : ''} ${effectOf(path) ? 'sub' : ''}" data-path="${path}" ${path.startsWith('hsl.') ? `data-hband="${path.slice(4, -2)}"` : ''}
+        ${/^split\.(sh|mid|hi|gl)_/.test(path) ? `data-gwheel="${path.split('.')[1].split('_')[0]}"` : ''}>
         <div class="s-head"><label for="${pid(path)}">${label}</label>
           <button type="button" class="s-reset" data-reset="${path}" title="Back to the recipe's value" aria-label="Reset ${label}" hidden>↺</button>
           <output class="val" id="v${pid(path)}" for="${pid(path)}"></output></div>
@@ -1186,7 +1229,7 @@ function showP(path) {
   const eff = effectOf(path);
   el.closest('.slider').classList.toggle('dim', !!eff && !getP(state.s, eff));
 }
-const GPATHS = {look: ['lut', 'strength'], border: ['border'], crop: ['crop', 'rotate', 'lens'], tone: ['curve'], colour: ['hsl', 'split'], detail: ['detail']};
+const GPATHS = {look: ['lut', 'strength'], border: ['border'], crop: ['crop', 'rotate', 'lens'], tone: ['curve', 'pcurve'], colour: ['hsl', 'split', 'calib'], detail: ['detail']};
 const TABS = ['look', 'crop', 'light', 'tone', 'colour', 'detail', 'glow', 'film', 'border'];
 const groupPaths = g => GPATHS[g] || PS.filter(x => x[5] === g).map(x => x[0]).concat(g === 'light' ? ['denoise.iso', 'auto'] : []);
 // Noise reduction: what it does on this photo (ISO from the last preview).
@@ -1213,7 +1256,7 @@ const groupChanged = g => groupPaths(g).some(p => JSON.stringify(getP(norm(state
 function refreshEditor() {
   state.s = norm(state.s);
   PS.forEach(([p]) => showP(p));
-  renderLooks(); showStrength(); showBorder(); showDenoise(); showLens(); showCrop(); showCurve(); showHsl();
+  renderLooks(); showStrength(); showBorder(); showDenoise(); showLens(); showCrop(); showCurve(); showHsl(); showGrade();
   $('#p_auto_wb').checked = state.s.auto.wb; $('#p_auto_exposure').checked = state.s.auto.exposure;
   TABS.forEach(g => { const b = document.querySelector(`[data-greset="${g}"]`); if (b) b.hidden = !groupChanged(g); });
   const n = TABS.filter(groupChanged).length;
@@ -1410,6 +1453,15 @@ function showHsl() {
   $('#hslName').textContent = `${n} · hue, saturation and brightness of ${n.toLowerCase()} tones`;
 }
 document.querySelectorAll('#hslBands [data-band]').forEach(b => b.onclick = () => { hslBand = b.dataset.band; showHsl(); });
+// ---------- colour grading wheels (0.17.0): one wheel's sliders at a time ----------
+let gradeWheel = 'sh';
+function showGrade() {
+  document.querySelectorAll('[data-gwheel]').forEach(el => el.hidden = el.dataset.gwheel !== gradeWheel);
+  document.querySelectorAll('[data-wheel]').forEach(b => { const w = b.dataset.wheel, on = w === gradeWheel;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    b.classList.toggle('changed', !!(state.s.split[`${w}_sat`] || state.s.split[`${w}_lum`])); });
+}
+document.querySelectorAll('[data-wheel]').forEach(b => b.onclick = () => { gradeWheel = b.dataset.wheel; showGrade(); });
 // LUT strength
 function showStrength() {
   const v = state.s.lut, def = base().lut === v ? base().strength : lutStrength(v), cur = state.s.strength ?? lutStrength(v);
@@ -2293,7 +2345,7 @@ const sd = {step: 1, ids: [], pick: new Set(), excluded: new Set(), adjust: {}, 
 const copyGroups = () => [...document.querySelectorAll('[data-copy]')].filter(x => x.checked).map(x => x.dataset.copy);
 const COPY = {look: ['lut', 'strength'], exposure: ['exposure'], wb: ['temp', 'tint'], denoise: ['denoise'], glow: ['halation', 'bloom'], grain: ['grain'],
   vignette: ['vignette'], border: ['border'], crop: ['crop', 'rotate'], lens: ['lens'], auto: ['auto'], detail: ['detail'],
-  curve: ['curve'], hsl: ['hsl'], split: ['split']};
+  curve: ['curve', 'pcurve'], hsl: ['hsl'], split: ['split'], basic: ['basic'], calib: ['calib']};
 // Each photo: the recipe's settings, with the ticked groups copied from the edited photo, plus its own adjustments.
 function setSettings(id) {
   if (id === state.current) return clone(state.s);

@@ -170,9 +170,10 @@ grain, vignette and border. In the editor's Look tab:
 Recipes → **Import Lightroom preset…** turns `.xmp` presets (Lightroom Classic / Lightroom / Camera Raw; export
 them from Lightroom with right-click → Export) or older `.lrtemplate` files into recipes, one per preset, named
 after the preset. Pick a LUT for them or leave "No LUT". Exposure, white balance, contrast, highlights, shadows,
-whites, blacks, tone curves, vibrance, saturation, HSL, black & white, split toning, clarity, sharpening, noise
-reduction, grain and vignette are translated to LUT Studio's sliders, so the look is close but not identical.
-Adobe camera profiles (e.g. "Adobe Vivid" or creative profiles), masks, dehaze, texture and camera calibration have no
+whites, blacks, point and parametric tone curves, vibrance, saturation, HSL, black & white, colour grading (all
+wheels, blending, balance), calibration, texture, clarity, dehaze, sharpening, noise reduction, grain (with
+roughness) and vignette (with its shape) are translated to LUT Studio's tools, so the look is close but not
+identical. Adobe camera profiles (e.g. "Adobe Vivid" or creative profiles), masks, defringe and transform have no
 equivalent; the import lists what was left out for each preset. Fine-tune the result in the editor like any recipe.
 
 **Noise reduction** (Light tab, optional, off by default): smooths digital noise before everything else,
@@ -197,14 +198,24 @@ and every tab has a Reset)
   (pincushion); Corner shading brightens dark corners.
 * **Auto white balance / Auto exposure** (Light tab): one-tap fixes measured on the (cropped) photo before the look.
   Auto exposure never brightens so far that new highlights clip. The manual sliders still work on top.
+* **Contrast, Highlights, Shadows, Whites, Blacks** (Light tab): like Lightroom's Basic panel, before the look.
 * **Tone curve** (Tone tab): RGB or single channels; drag points, tap to add, double-tap to remove. Presets:
-  Faded blacks, Soft highlights, Gentle S, Matte film. Applied after the LUT.
-* **Single colours (HSL)** and **Split toning** (Colour tab): hue, saturation and brightness for eight colours;
-  tint highlights and shadows with a balance slider. After the LUT.
-* **Sharpening** and **Clarity** (Detail tab): sharpening works at full size (judge it in the 100 % view);
-  clarity adds or softens local contrast in the midtones.
-* Order: crop/straighten/lens → noise reduction → sharpening → auto fixes, exposure, white balance → halation/bloom
-  → clarity → LUT → tone curve → HSL → split toning → vignette → grain → border. Photos only (not videos).
+  Faded blacks, Soft highlights, Gentle S, Matte film. Below it the **parametric curve** (Highlights, Lights,
+  Darks, Shadows and the three region splits) runs first. Applied after the LUT.
+* **Single colours (HSL)** and **Colour grading** (Colour tab): hue, saturation and brightness for eight colours;
+  colour grading has Shadows, Midtones, Highlights and Global wheels (amount, colour, brightness each) plus
+  Blending and Balance. After the LUT.
+* **Calibration** (Colour tab): turns and (de)saturates the red, green and blue primaries, plus a shadow tint, before
+  the LUT. Neutral greys stay neutral.
+* **Sharpening**, **Texture**, **Clarity** and **Dehaze** (Detail tab): sharpening and texture work at full size
+  (judge them in the 100 % view); texture boosts or smooths medium detail (skin, leaves); clarity adds or softens
+  local contrast in the midtones; dehaze cuts through haze, or adds it below 0.
+* **Vignette** (Film tab) goes from −100 (lighter corners) to +100, with Midpoint, Roundness (round to frame
+  shape), Feather and Highlights (keeps bright lights from being darkened). **Grain roughness** makes the grain
+  more even or clumpier; 50 is the grain from before 0.17.0.
+* Order: crop/straighten/lens → noise reduction → sharpening, texture → auto fixes, exposure, white balance →
+  calibration → halation/bloom → dehaze → clarity → contrast/highlights/shadows/whites/blacks → LUT → parametric and
+  point curve → HSL → colour grading → vignette → grain → border. Photos only (not videos).
 
 **Halation and bloom** (Glow tab, worked out in linear light before the LUT)
 
@@ -244,7 +255,8 @@ intensity at full size; the pattern itself is new).
    photos are only included with **Reprocess** (they must be back in the manual album, because LUT Studio
    only ever touches photos in its input albums).
 2. Tick what to copy: LUT and strength, exposure, white balance, halation/bloom, grain, vignette, border,
-   crop and straighten, lens correction, auto fixes, sharpening/clarity, tone curve, single colours, split toning.
+   crop and straighten, lens correction, auto fixes, contrast/highlights/shadows/whites/blacks, sharpening/texture/
+   clarity/dehaze, tone curve, single colours, colour grading, calibration.
    Exposure, white balance and crop are unticked by default, so each photo keeps its own light and framing. Unticked settings
    come from the recipe selected in the editor.
 3. **Show preview**: a grid of every photo with its result. Untick photos to leave them out; **Adjust** changes

@@ -1,5 +1,8 @@
 """Optional editing tools (0.14.0): crop, straighten/rotate, lens correction, auto white
 balance/exposure, sharpening, clarity, tone curve, per-colour HSL and split toning.
+0.17.0 adds the Lightroom-style tools: contrast/highlights/shadows/whites/blacks, texture,
+dehaze, parametric curve, full colour grading (shadows/midtones/highlights/global, blending)
+and calibration (red/green/blue primaries, shadow tint).
 
 All of them are off by default and only change the rendered copy; the original is never
 touched. Geometry (camera lens profile -> lens -> quarter turns/flips -> straighten -> crop) runs first, on the
@@ -231,6 +234,139 @@ def apply_clarity(block, base, amt):
     return block + delta[..., None]
 
 
+TEXTURE_SIGMAS = (0.8, 3.0)  # full-size pixels: the band of "medium" detail (skin, foliage, fabric)
+
+
+def texture(lin, s, scale, blur):
+    """Boost (or smooth, < 0) medium-sized detail on brightness. Finer than clarity, coarser
+    than sharpening, and gentle in the shadows and highlights."""
+    amt = s["detail"]["texture"] / 100.0
+    if not amt:
+        return lin
+    y = np.maximum(lin @ LUMA, 1e-6)
+    g = np.power(y, 1 / 2.2)
+    a, b = (sg * scale for sg in TEXTURE_SIGMAS)
+    fine = blur(g, a) if a > 0.3 else g
+    band = fine - blur(g, b)
+    mid = np.clip(4 * g * (1 - g), 0.2, 1.0)
+    g2 = np.maximum(g + (1.6 if amt > 0 else 1.0) * amt * band * mid, 0.0)
+    ratio = np.power(g2 / np.maximum(g, 1e-4), 2.2)
+    return lin * np.clip(ratio, 0.0, 4.0)[..., None]
+
+
+DEHAZE_SIDE = 320  # the haze map is worked out on a copy with this short edge
+
+
+def dehaze_layer(srgb_small, amt, blur):
+    """Haze map (dark channel, smoothed) of the whole photo and the haze colour.
+    Returns (map 0..1 at the small size, airlight RGB)."""
+    dark = srgb_small.min(-1)
+    sh = min(dark.shape)
+    r = max(1, int(0.012 * sh))
+    # minimum filter over a square patch (separable)
+    pad = np.pad(dark, r, mode="edge")
+    m = pad[:, : dark.shape[1]].copy()
+    for i in range(1, 2 * r + 1):
+        np.minimum(m, pad[:, i: i + dark.shape[1]], out=m)
+    m2 = m[: dark.shape[0]].copy()
+    for i in range(1, 2 * r + 1):
+        np.minimum(m2, m[i: i + dark.shape[0]], out=m2)
+    flat = m2.ravel()
+    n = max(1, flat.size // 1000)
+    idx = np.argpartition(flat, -n)[-n:]
+    air = srgb_small.reshape(-1, 3)[idx].mean(0)
+    air = np.clip(np.maximum(air, 0.6), 0.6, 1.0).astype(np.float32)
+    hz = blur(m2 / max(float(air.min()), 1e-3), 0.03 * sh)
+    return np.clip(hz, 0.0, 1.0).astype(np.float32), air
+
+
+def apply_dehaze(block, hz, air, amt):
+    """block: sRGB (rows, w, 3); hz: haze map at the same pixels. amt -1..1."""
+    if amt > 0:
+        t = np.maximum(1.0 - 0.9 * amt * hz, 0.2)[..., None]
+        return (block - air) / t + air
+    k = (-amt * (0.15 + 0.45 * hz))[..., None]
+    return block * (1 - k) + air * k
+
+
+# ---------------- basic tone sliders (before the LUT) ----------------
+def bump(x, centre, width):
+    """Smooth bump that is 0 at both ends of the range (black stays black, white stays white)."""
+    return np.exp(-((x - centre) / width) ** 2) * np.clip(4 * x * (1 - x), 0, 1) ** 0.5
+
+
+def basic_table(b, n=1024):
+    """Contrast, highlights, shadows, whites and blacks as one brightness curve (0..1 -> 0..1)."""
+    x = np.linspace(0, 1, n)
+    y = x.copy()
+    c = b["contrast"] / 100.0
+    if c:
+        s = y * y * (3 - 2 * y)
+        y = y + c * 0.6 * (s - y) if c > 0 else y + c * 0.45 * (s - y)
+    for amt, centre, width, gain in ((b["shadows"], 0.25, 0.2, 0.22), (b["highlights"], 0.75, 0.2, 0.22),
+                                     (b["blacks"], 0.06, 0.09, 0.12), (b["whites"], 0.94, 0.09, 0.12)):
+        if amt:
+            y = y + (amt / 100.0) * gain * bump(y, centre, width)
+    if b["whites"] > 0:   # whites also move the white point down a little (brighter whites)
+        y = np.minimum(y / (1 - 0.08 * b["whites"] / 100.0), 1.0) * 1.0
+    if b["blacks"] < 0:   # and blacks the black point
+        k = -0.05 * b["blacks"] / 100.0
+        y = np.maximum((y - k) / (1 - k), 0.0)
+    return np.maximum.accumulate(np.clip(y, 0, 1)).astype(np.float32)
+
+
+def pcurve_table(pc, n=1024):
+    """Lightroom-style parametric curve: four region sliders split at three points."""
+    x = np.linspace(0, 1, n)
+    y = x.copy()
+    s1, s2, s3 = pc["split1"] / 100.0, pc["split2"] / 100.0, pc["split3"] / 100.0
+    for k, c, w in (("shadows", s1 / 2, max(s1 / 2, 0.06)), ("darks", (s1 + s2) / 2, max((s2 - s1) / 1.4, 0.06)),
+                    ("lights", (s2 + s3) / 2, max((s3 - s2) / 1.4, 0.06)), ("highlights", (s3 + 1) / 2, max((1 - s3) / 2, 0.06))):
+        if pc[k]:
+            y = y + (pc[k] / 100.0) * 0.18 * bump(x, c, w)
+    return np.maximum.accumulate(np.clip(y, 0, 1)).astype(np.float32)
+
+
+# ---------------- calibration ----------------
+CAL_HUE_MAX = 25.0  # degrees a primary turns at hue +-100
+
+
+def calib_matrix(c):
+    """3x3 matrix (linear RGB) that turns and (de)saturates the red, green and blue primaries
+    like Lightroom's calibration panel. Neutral greys stay neutral."""
+    axis = np.ones(3) / math.sqrt(3)
+    cols = []
+    for i, name in enumerate(("red", "green", "blue")):
+        p = np.eye(3)[i]
+        th = math.radians(c[f"{name}_hue"] / 100.0 * CAL_HUE_MAX)
+        # Rodrigues: rotate about the grey axis (positive = towards the next primary, hue up)
+        p = p * math.cos(th) + np.cross(axis, p) * math.sin(th) + axis * (axis @ p) * (1 - math.cos(th))
+        grey = p.mean()
+        p = grey + (p - grey) * (1 + 0.6 * c[f"{name}_sat"] / 100.0)
+        cols.append(p)
+    m = np.stack(cols, 1)
+    m = m / (m @ np.ones(3))[:, None]  # white stays white
+    return m.astype(np.float32)
+
+
+def pre_look(block, p):
+    """Basic tone sliders and the calibration shadow tint on an sRGB block, before the LUT."""
+    if "basic" in p:
+        y = np.clip(block @ LUMA, 0.0, 1.0)
+        tab = p["basic"]
+        y2 = np.interp(y, np.linspace(0, 1, len(tab)), tab).astype(np.float32)
+        ratio = y2 / np.maximum(y, 1e-3)
+        # ratio keeps the colours; near black, where a ratio explodes, add instead
+        w = np.clip(y / 0.04, 0.0, 1.0)
+        block = np.clip(block, 0.0, None) * (w * ratio)[..., None] + ((1 - w) * (y2 - y))[..., None] + \
+            np.clip(block, 0.0, None) * (1 - w)[..., None]
+    if "shadow_tint" in p:
+        y = np.clip(block @ LUMA, 0.0, 1.0)
+        ws = np.clip(1 - y / 0.5, 0.0, 1.0) ** 1.5
+        block = block + (ws[..., None] * p["shadow_tint"])
+    return block
+
+
 # ---------------- tone curve ----------------
 def curve_table(pts, n=1024):
     """Monotone cubic (Fritsch-Carlson) through the points -> n samples of 0..1."""
@@ -260,16 +396,36 @@ def prepare(s):
     """Tables that stay the same for every strip of one render."""
     from . import look
     p = {}
-    if look.has_curve(s):
+    if look.has_curve(s) or look.has_pcurve(s):
         p["curve"] = {k: curve_table(v) for k, v in s["curve"].items() if v != look.CURVE_ID}
+        if look.has_pcurve(s):  # parametric first, then the point curve (as in Lightroom)
+            par = pcurve_table(s["pcurve"])
+            pt = p["curve"].get("rgb")
+            p["curve"]["rgb"] = par if pt is None else np.interp(par, np.linspace(0, 1, len(pt)), pt).astype(np.float32)
     if look.has_hsl(s):
         h = s["hsl"]
         p["hsl"] = np.array([[h[f"{b}_{c}"] / 100.0 for c in "hsl"] for b in look.HSL_BANDS], np.float32)
     if look.has_split(s):
         sp = s["split"]
-        p["split"] = (_tint(sp["hi_hue"]) * (sp["hi_sat"] / 100.0 * 0.22),
-                      _tint(sp["sh_hue"]) * (sp["sh_sat"] / 100.0 * 0.22),
-                      0.5 - sp["balance"] / 250.0)
+        tint = lambda k: _tint(sp[f"{k}_hue"]) * (sp[f"{k}_sat"] / 100.0 * 0.22)  # noqa: E731
+        p["split"] = (tint("hi"), tint("sh"), 0.5 - sp["balance"] / 250.0,
+                      tint("mid") * 0.8, tint("gl") * 0.6,
+                      np.array([sp[f"{k}_lum"] / 100.0 for k in ("sh", "mid", "hi", "gl")], np.float32),
+                      2.0 ** ((50.0 - sp["blending"]) / 50.0))
+    return p
+
+
+def prepare_pre(s):
+    """Tables for the steps before the LUT (pre_look) and the calibration matrix."""
+    from . import look
+    p = {}
+    if look.has_basic(s):
+        p["basic"] = basic_table(s["basic"])
+    c = s["calib"]
+    if c["shadow_tint"]:
+        p["shadow_tint"] = np.array([-0.5, 1.0, -0.5], np.float32) * (-c["shadow_tint"] / 100.0 * 0.06)
+    if any(c[k] for k in c if k != "shadow_tint"):
+        p["calib"] = calib_matrix(c)
     return p
 
 
@@ -336,9 +492,19 @@ def colour_tools(block, p):
         v2 = np.clip(v * (1 + 0.5 * dl * s), 0.0, 1.0)
         block = _hsv_to_rgb(h2, s2, v2).astype(np.float32)
     if "split" in p:
-        hi, sh, pivot = p["split"]
+        hi, sh, pivot, mid, gl, lum, ex = p["split"]
         y = np.clip(block @ LUMA, 0.0, 1.0)
         wh = np.clip((y - pivot) / max(1 - pivot, 1e-3), 0, 1)
         ws = np.clip((pivot - y) / max(pivot, 1e-3), 0, 1)
+        if ex != 1.0:  # blending: < 50 keeps the wheels apart, > 50 lets them overlap
+            wh, ws = wh ** ex, ws ** ex
+        wm = np.clip(1 - wh - ws, 0, 1)
         block = block + wh[..., None] * hi + ws[..., None] * sh
+        if mid.any():
+            block = block + wm[..., None] * mid
+        if gl.any():
+            block = block + gl
+        if lum.any():
+            f = 1 + 0.35 * (ws * lum[0] + wm * lum[1] + wh * lum[2] + lum[3])
+            block = block * f[..., None]
     return block

@@ -921,4 +921,6 @@ body.editing #curveCh button { padding: 3px 7px; }
 .band.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 .band.changed::after { content: ""; position: absolute; right: -3px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--panel); }
 #hslName { margin: 6px 0 0; }
-.r-split-hi_hue, .r-split-sh_hue { background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) center / 100% 6px no-repeat !important; }
+.r-split-hi_hue, .r-split-sh_hue, .r-split-mid_hue, .r-split-gl_hue { background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) center / 100% 6px no-repeat !important; }
+#gradeWheels { margin: 8px 0 2px; }
+#gradeWheels button.changed::after { content: " •"; }
