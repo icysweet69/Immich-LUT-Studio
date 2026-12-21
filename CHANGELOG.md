@@ -10,6 +10,12 @@ All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
   permission), saves them in `data/connection.json` (readable only inside the container) and creates the input
   albums. The page exists only until setup is done. `IMMICH_API_KEY` in `.env` still works and always wins, so
   existing installs don't change.
+- **Automatic lens correction for RAW files**: Olympus / OM System cameras store the lens distortion correction in
+  the RAW file and apply it to their own JPEGs, but LibRaw ignores it, so wide RAW shots looked bulged next to the
+  camera's JPEG. LUT Studio now reads those values (with exiftool) and applies them first, in previews, the 100 %
+  view and every run. On by default (automatic runs too, and existing recipes); switch it off per photo or recipe
+  under Crop → "Use the camera's own lens correction", which also says whether the photo has stored values.
+  JPEG/HEIC files are never corrected twice; other RAW types are left as they were.
 
 ### Changed
 - `./update.sh` creates `.env` from `.env.example` when there is none, instead of stopping. Every setting in it

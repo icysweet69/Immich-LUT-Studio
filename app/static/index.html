@@ -569,7 +569,7 @@ const DEF = {lut: null, strength: null, exposure: 0, temp: 0, tint: 0, denoise: 
            corner_bg: '#000000', format: 'free', orient: 'auto'},
   // 0.14.0 tools, all off by default
   crop: {x: 0, y: 0, w: 1, h: 1, aspect: 'free'}, rotate: {angle: 0, quarter: 0, flip_h: false, flip_v: false},
-  lens: {distortion: 0, vignetting: 0}, auto: {wb: false, exposure: false}, detail: {sharpen: 0, radius: 30, clarity: 0},
+  lens: {distortion: 0, vignetting: 0, auto: true}, auto: {wb: false, exposure: false}, detail: {sharpen: 0, radius: 30, clarity: 0},
   curve: {rgb: [[0, 0], [1, 1]], r: [[0, 0], [1, 1]], g: [[0, 0], [1, 1]], b: [[0, 0], [1, 1]]},
   hsl: {}, split: {hi_hue: 45, hi_sat: 0, sh_hue: 200, sh_sat: 0, balance: 0}};
 const HSL_BANDS = [['red', 'Red', '#e5484d'], ['orange', 'Orange', '#f08a24'], ['yellow', 'Yellow', '#e9c53a'], ['green', 'Green', '#46a758'],
@@ -1115,7 +1115,10 @@ const GROUP_TOP = {
       <button type="button" class="ghost small" data-turn="1" title="Turn right 90°">↻ 90°</button>
       <button type="button" class="ghost small" data-flip="h" title="Mirror left-right">⇋ Flip</button>
       <button type="button" class="ghost small" data-flip="v" title="Mirror top-bottom">⇵ Flip</button></div>
-    <p class="muted small" id="cropInfo"></p>`,
+    <p class="muted small" id="cropInfo"></p>
+    <div class="subhead">Camera lens profile</div>
+    <label class="radio auto-opt"><input type="checkbox" id="p_lens_auto"> Use the camera's own lens correction</label>
+    <p class="muted small" id="lensTxt"></p>`,
   light: `<div class="subhead">Auto fixes · one tap, before the look</div>
     <label class="radio auto-opt"><input type="checkbox" id="p_auto_wb"> Auto white balance</label>
     <label class="radio auto-opt"><input type="checkbox" id="p_auto_exposure"> Auto exposure</label>`,
@@ -1172,12 +1175,21 @@ function showDenoise() {
   else if (d.strength && iso) t = `this photo: ISO ${iso}`;
   $('#dnIsoTxt').textContent = t;
 }
+function showLens() {
+  const on = state.s.lens.auto, got = state.photo?.lens;
+  $('#p_lens_auto').checked = on;
+  $('#lensTxt').textContent = !on ? 'Off: RAW photos keep the lens bulge the camera would remove.'
+    : got === '1' ? 'This photo: corrected with the values the camera stored in the RAW file.'
+    : got === '0' ? 'This photo has no stored correction (JPEGs and HEICs already have it; RAW: Olympus / OM System only).'
+    : 'Straightens the bulge of wide lenses in RAW files, like the camera does for its JPEGs.';
+}
+$('#p_lens_auto').onchange = e => { state.s.lens.auto = e.target.checked; showLens(); afterChange(0); };
 $('#p_denoise_iso').onchange = e => { state.s.denoise.iso = e.target.checked; afterChange(0); };
 const groupChanged = g => groupPaths(g).some(p => JSON.stringify(getP(norm(state.s), p)) !== JSON.stringify(getP(base(), p)));
 function refreshEditor() {
   state.s = norm(state.s);
   PS.forEach(([p]) => showP(p));
-  renderLooks(); showStrength(); showBorder(); showDenoise(); showCrop(); showCurve(); showHsl();
+  renderLooks(); showStrength(); showBorder(); showDenoise(); showLens(); showCrop(); showCurve(); showHsl();
   $('#p_auto_wb').checked = state.s.auto.wb; $('#p_auto_exposure').checked = state.s.auto.exposure;
   TABS.forEach(g => { const b = document.querySelector(`[data-greset="${g}"]`); if (b) b.hidden = !groupChanged(g); });
   const n = TABS.filter(groupChanged).length;
@@ -1613,9 +1625,9 @@ async function loadImage(el, url, key) {
       const [w, hh] = sz('X-Photo-Size'), [fw, fh] = sz('X-Final-Size'), [ex, ey] = sz('X-Format-Extra');
       if (url.includes('cropping=1')) { state.cropFrame = {w, h: hh}; showCrop(); }
       const first = !state.photo; state.photo = {w, h: hh, fw, fh, ex, ey,
-        iso: r.headers.get('X-Photo-ISO') || null, dn: r.headers.get('X-Denoise')};
+        iso: r.headers.get('X-Photo-ISO') || null, dn: r.headers.get('X-Denoise'), lens: r.headers.get('X-Lens-Auto')};
       if (first) showBorder(); else showFinal();
-      showDenoise();
+      showDenoise(); showLens();
     }
     if (el.dataset.obj) URL.revokeObjectURL(el.dataset.obj);
     el.dataset.obj = URL.createObjectURL(blob);
