@@ -585,7 +585,7 @@ async def recipe_import(files: list[UploadFile] = File(...), lut: str = Form("")
         try:
             p = lrpreset.parse(f.filename, data)
         except lrpreset.PresetError as e:
-            out.append({"file": f.filename, "error": str(e)})
+            out.append({"file": f.filename, "error": lrpreset.message(e)})
             continue
         s = dict(p["settings"], lut=lut, strength=None)
         r = _recipe_errors(lambda: recipes.create(p["name"], s))

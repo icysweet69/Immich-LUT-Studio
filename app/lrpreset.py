@@ -46,8 +46,21 @@ LOCAL = ("MaskGroupBasedCorrections", "GradientBasedCorrections", "CircularGradi
          "PaintBasedCorrections", "RetouchAreas", "RedEyeInfo")
 
 
+# The only messages a PresetError carries (the web page shows them; nothing else from the parser does).
+BAD_DOCTYPE = "This file has a DOCTYPE/ENTITY block, which presets never have"
+NOT_XMP = "Not a readable XMP file"
+NO_SETTINGS = "No Lightroom settings found in this file"
+TOO_BIG = "File too large for a preset"
+MESSAGES = (BAD_DOCTYPE, NOT_XMP, NO_SETTINGS, TOO_BIG)
+
+
 class PresetError(ValueError):
     pass
+
+
+def message(err):
+    """The fixed user message for a PresetError (never the text of an underlying exception)."""
+    return next((m for m in MESSAGES if m == str(err)), NOT_XMP)
 
 
 # ---------------- reading the file ----------------
@@ -69,14 +82,14 @@ def _local(tag):
 
 def _read_xmp(text):
     if re.search(r"<!(DOCTYPE|ENTITY)", text, re.I):
-        raise PresetError("This file has a DOCTYPE/ENTITY block, which presets never have")
+        raise PresetError(BAD_DOCTYPE)
     try:
         root = ET.fromstring(text.encode("utf-8"))
-    except ET.ParseError as e:
-        raise PresetError(f"Not a readable XMP file ({e})")
+    except ET.ParseError:
+        raise PresetError(NOT_XMP) from None
     rdf = root if _local(root.tag) == "RDF" else root.find(f".//{{{NS_RDF}}}RDF")
     if rdf is None:
-        raise PresetError("No Lightroom settings found in this file")
+        raise PresetError(NO_SETTINGS)
     vals, curves, extra = {}, {}, {}
     for desc in rdf.findall(f"{{{NS_RDF}}}Description"):  # top level only: profiles nest their own
         for k, v in desc.attrib.items():
@@ -104,7 +117,7 @@ def _read_xmp(text):
             else:
                 extra.setdefault("elements", set()).add(key)
     if not vals and not curves:
-        raise PresetError("No Lightroom settings found in this file")
+        raise PresetError(NO_SETTINGS)
     return vals, curves, extra
 
 
@@ -112,7 +125,7 @@ def _read_lrtemplate(text):
     """Old Lightroom (up to 7) Lua presets: settings = { Exposure2012 = 0.5, ToneCurvePV2012 = { 0, 0, ... } }."""
     m = re.search(r"\bsettings\s*=\s*\{", text)
     if not m:
-        raise PresetError("No Lightroom settings found in this file")
+        raise PresetError(NO_SETTINGS)
     body = text[m.end():]
     vals, curves, extra = {}, {}, {}
     for k, lst in re.findall(r"\b(ToneCurve\w*)\s*=\s*\{([^{}]*)\}", body):
@@ -328,7 +341,7 @@ def translate(v, curves, extra):
 
 def parse(filename, data):
     if len(data) > MAX_BYTES:
-        raise PresetError("File too large for a preset")
+        raise PresetError(TOO_BIG)
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
