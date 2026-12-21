@@ -158,7 +158,8 @@ def _test_connection(url, key):
             return None, "The key is missing the user.read permission."
         if "-> 404" in msg:
             return None, f"{url} answers, but it does not look like Immich. Check the address and port."
-        return None, f"Immich answered with an error: {msg[:200]}"
+        db.log(f"Setup: connection test failed: {msg[:300]}", "warning")
+        return None, "Immich answered with an error. The details are in the container log (docker logs)."
     except ValueError:
         return None, f"{url} answers, but it does not look like Immich. Check the address and port."
     try:
@@ -205,7 +206,9 @@ def setup(request: Request, url: str = Form(...), key: str = Form(...)):
     try:
         config.save_connection(url, key)
     except OSError as e:
-        return _setup_page(f"Could not save the settings in the data folder: {e}", url, 500)
+        print(f"Setup: cannot write {config.CONNECTION_FILE}: {e}", flush=True)
+        return _setup_page("Could not save the settings in the data folder. Check that ./data belongs to root "
+                           "(see Troubleshooting in the README) and look at the container log.", url, 500)
     _failed.pop(ip, None)
     client.configure(url, key)
     who = me.get("name") or me.get("email") or "your account"
