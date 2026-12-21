@@ -471,7 +471,8 @@ def _watch():
     time.sleep(20)
     while True:
         try:
-            submit_auto()
+            if not config.needs_setup():
+                submit_auto()
         except Exception as e:
             db.log(f"Video watcher: {e}", "error")
         time.sleep(config.POLL_SECONDS)

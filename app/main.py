@@ -35,7 +35,13 @@ async def guard(request: Request, call_next):
     if not _allowed_ip(host):
         return Response("Only reachable from the home network.", status_code=403)
     path = request.url.path
-    if path in ("/login", "/static/style.css") or request.session.get("ok"):
+    if config.needs_setup():  # first start without an API key: only the setup page works
+        if path in ("/setup", "/static/style.css"):
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "Setup not finished"}, status_code=401)
+        return RedirectResponse("/setup", status_code=303)
+    if path in ("/login", "/setup", "/static/style.css") or request.session.get("ok"):
         return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"detail": "Not logged in"}, status_code=401)
@@ -64,15 +70,10 @@ def startup():
         db.log(f"RAW support is NOT available ({e}). Only JPEG/HEIC will work.", "error")
     if config.AUTH_MODE == "local" and not config.APP_PASSWORD:
         db.log("APP_PASSWORD is not set: nobody can log in until you set it.", "error")
-    if not config.IMMICH_API_KEY:
-        db.log("IMMICH_API_KEY is not set.", "error")
-    try:
-        client.ping()
-        client.ensure_album(config.AUTO_ALBUM)
-        client.ensure_album(config.MANUAL_ALBUM)
-        db.log(f"Connected to Immich. Watching '{config.AUTO_ALBUM}' every {config.POLL_SECONDS}s.")
-    except Exception as e:
-        db.log(f"Cannot reach Immich yet: {e}", "error")
+    if config.needs_setup():
+        db.log("No Immich API key yet: open the web page to finish the first-run setup.", "warning")
+    else:
+        _connect()
     if not recipes.favorite_id():  # fresh install: start with the built-in default look
         ids = [l["id"] for l in luts.list_luts()]
         default = "builtin:Disposable Flash.cube"
@@ -86,6 +87,136 @@ def startup():
     worker.clear_cache()
     worker.start()
     video.start()
+
+
+def _connect():
+    try:
+        client.ping()
+        client.ensure_album(config.AUTO_ALBUM)
+        client.ensure_album(config.MANUAL_ALBUM)
+        db.log(f"Connected to Immich. Watching '{config.AUTO_ALBUM}' every {config.POLL_SECONDS}s.")
+    except Exception as e:
+        db.log(f"Cannot reach Immich yet: {e}", "error")
+
+
+# ---------------- first-run setup ----------------
+SETUP_HTML = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUT Studio · Setup</title><link rel="stylesheet" href="/static/style.css">
+<script>try{{if(localStorage.getItem("ils-theme")==="light")document.documentElement.dataset.theme="light"}}catch(e){{}}</script></head>
+<body class="login setup">{body}</body></html>"""
+
+SETUP_FORM = """<form method="post" action="/setup" class="card">
+<h1>Welcome</h1><p class="muted" style="margin:0">One-time setup: connect LUT Studio to your Immich server.</p>{error}
+<label for="url">Immich address</label>
+<input type="url" id="url" name="url" value="{url}" placeholder="http://192.168.1.50:2283" required>
+<p class="hint">Immich in Docker on the same machine and network: <code>http://immich_server:2283</code>.
+Otherwise the address you open Immich with, e.g. <code>http://192.168.1.50:2283</code>.</p>
+<label for="key">Immich API key</label>
+<input type="password" id="key" name="key" placeholder="Paste the key here" autocomplete="off" required>
+<details class="hint"><summary>How do I get a key?</summary>
+<p>In Immich open <b>Account Settings → API Keys → New API Key</b>, give it a name (e.g. LUT Studio) and tick
+<b>only</b> these 10 permissions:</p>
+<p><code>user.read</code> <code>album.read</code> <code>album.create</code> <code>albumAsset.create</code>
+<code>albumAsset.delete</code> <code>asset.read</code> <code>asset.view</code> <code>asset.download</code>
+<code>asset.upload</code> <code>asset.delete</code></p>
+<p>Copy the key Immich shows (it is shown only once). LUT Studio keeps it in its <code>data</code> folder on
+this machine and never shows it again.</p></details>
+<button type="submit">Connect</button>
+<p class="muted" style="margin:0;font-size:12px">v{version}</p></form>"""
+
+SETUP_DONE = """<div class="card">
+<h1>All set</h1><p class="ok">Connected to Immich as <b>{who}</b>.</p>
+<p class="muted" style="margin:0">The albums <b>{auto}</b> and <b>{manual}</b> are ready in Immich.
+Put photos into them, then log in here {login_hint}.</p>
+<a class="btn" href="/login">Continue to log in</a>
+<p class="muted" style="margin:0;font-size:12px">v{version}</p></div>"""
+
+
+def _setup_page(error="", url=None, status=200):
+    import html as H
+    body = SETUP_FORM.format(error=f'<p class="err">{H.escape(error)}</p>' if error else "",
+                             url=H.escape(url if url is not None else config.IMMICH_URL), version=__version__)
+    return HTMLResponse(SETUP_HTML.format(body=body), status_code=status)
+
+
+def _test_connection(url, key):
+    """Try the address and key. Returns (user, error message)."""
+    import requests
+    from .immich import Immich, ImmichError
+    test = Immich(url, key)
+    try:
+        me = test.ping()
+    except requests.RequestException:
+        return None, (f"Cannot reach Immich at {url}. Check the address and port, and that this container "
+                      "can reach it (same Docker network or the server's IP address).")
+    except ImmichError as e:
+        msg = str(e)
+        if "-> 401" in msg:
+            return None, "Immich did not accept this API key. Copy it again (without spaces) and retry."
+        if "-> 403" in msg:
+            return None, "The key is missing the user.read permission."
+        if "-> 404" in msg:
+            return None, f"{url} answers, but it does not look like Immich. Check the address and port."
+        return None, f"Immich answered with an error: {msg[:200]}"
+    except ValueError:
+        return None, f"{url} answers, but it does not look like Immich. Check the address and port."
+    try:
+        test.find_album(config.AUTO_ALBUM)
+    except (ImmichError, requests.RequestException):
+        return None, "The key is missing the album.read permission (see the list of 10 permissions below)."
+    return me, None
+
+
+@app.get("/setup", response_class=HTMLResponse)
+def setup_page():
+    if not config.needs_setup():
+        return RedirectResponse("/login", status_code=303)
+    return _setup_page()
+
+
+@app.post("/setup")
+def setup(request: Request, url: str = Form(...), key: str = Form(...)):
+    import html as H
+    import re
+    import time
+    from urllib.parse import urlparse
+    if not config.needs_setup():  # only ever on the very first start
+        return RedirectResponse("/login", status_code=303)
+    ip = request.client.host if request.client else "?"
+    count, first = _failed.get(ip, (0, time.time()))
+    if time.time() - first > 900:
+        count, first = 0, time.time()
+    if count >= 10:
+        return _setup_page("Too many attempts. Try again in 15 minutes.", url, 429)
+    url = url.strip().rstrip("/")
+    if url.endswith("/api"):
+        url = url[:-4]
+    key = key.strip()
+    parts = urlparse(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
+        return _setup_page("Enter the address with http:// or https://, e.g. http://192.168.1.50:2283", url, 400)
+    if not re.fullmatch(r"[A-Za-z0-9_\-+/=.]{16,200}", key):
+        return _setup_page("That doesn't look like an Immich API key. Copy it again from Immich.", url, 400)
+    me, error = _test_connection(url, key)
+    if error:
+        _failed[ip] = (count + 1, first)
+        return _setup_page(error, url, 400)
+    try:
+        config.save_connection(url, key)
+    except OSError as e:
+        return _setup_page(f"Could not save the settings in the data folder: {e}", url, 500)
+    _failed.pop(ip, None)
+    client.configure(url, key)
+    who = me.get("name") or me.get("email") or "your account"
+    db.log(f"First-run setup finished: connected to Immich as {who}.")
+    _connect()
+    immich = config.AUTH_MODE == "immich"
+    body = SETUP_DONE.format(
+        who=H.escape(who), auto=H.escape(config.AUTO_ALBUM), manual=H.escape(config.MANUAL_ALBUM),
+        login_hint="with the same Immich email and password" if immich else "with APP_USERNAME and APP_PASSWORD",
+        version=__version__)
+    return HTMLResponse(SETUP_HTML.format(body=body))
 
 
 # ---------------- login ----------------

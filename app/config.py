@@ -1,4 +1,5 @@
 """Settings, read from environment variables (see .env.example)."""
+import json
 import os
 import secrets
 
@@ -17,8 +18,11 @@ def _env(name, default=None):
     return value if value not in (None, "") else default
 
 
-IMMICH_URL = _env("IMMICH_URL", "http://immich_server:2283").rstrip("/")
+DEFAULT_IMMICH_URL = "http://immich_server:2283"
+IMMICH_URL = _env("IMMICH_URL", DEFAULT_IMMICH_URL).rstrip("/")
 IMMICH_API_KEY = _env("IMMICH_API_KEY", "")
+# Where the Immich connection comes from: "env" (.env), "setup" (first-run setup page) or "" (not set yet).
+CONNECTION_SOURCE = "env" if IMMICH_API_KEY else ""
 
 # Login: "immich" = log in with your Immich email + password,
 #        "local"  = APP_USERNAME + APP_PASSWORD below.
@@ -27,8 +31,8 @@ AUTH_MODE = _env("AUTH_MODE", "immich").lower()
 ALLOWED_EMAILS = [e.strip() for e in _env("ALLOWED_EMAILS", "").split(",") if e.strip()]
 APP_USERNAME = _env("APP_USERNAME", "admin")
 APP_PASSWORD = _env("APP_PASSWORD", "")
-# A fixed secret keeps you logged in across container restarts.
-SESSION_SECRET = _env("SESSION_SECRET", secrets.token_hex(32))
+# A fixed secret keeps you logged in across container restarts (made once and stored in DATA_DIR if not set).
+SESSION_SECRET = _env("SESSION_SECRET", "")
 
 AUTO_ALBUM = _env("AUTO_ALBUM", "To Be Processed (Auto)")
 MANUAL_ALBUM = _env("MANUAL_ALBUM", "To Be Processed (Manual)")
@@ -72,3 +76,53 @@ VIDEO_CACHE_MAX = int(_env("VIDEO_CACHE_MAX", "3"))      # originals kept for pr
 
 for _d in (DATA_DIR, USER_LUT_DIR, CACHE_DIR, VIDEO_DIR):
     os.makedirs(_d, exist_ok=True)
+
+# ---- first-run setup ----
+# Without IMMICH_API_KEY in .env, the web page asks for the Immich address and API key once and keeps
+# them here (readable only by the container's user). IMMICH_API_KEY in .env always wins.
+CONNECTION_FILE = os.path.join(DATA_DIR, "connection.json")
+SECRET_FILE = os.path.join(DATA_DIR, "session_secret")
+
+
+def _write_private(path, text):
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def needs_setup():
+    return not IMMICH_API_KEY
+
+
+def save_connection(url, key):
+    """Store the connection from the setup page and use it from now on."""
+    global IMMICH_URL, IMMICH_API_KEY, CONNECTION_SOURCE
+    _write_private(CONNECTION_FILE, json.dumps({"immich_url": url, "api_key": key}))
+    IMMICH_URL, IMMICH_API_KEY, CONNECTION_SOURCE = url, key, "setup"
+
+
+if not IMMICH_API_KEY and os.path.isfile(CONNECTION_FILE):
+    try:
+        with open(CONNECTION_FILE) as _f:
+            _c = json.load(_f)
+        if _c.get("api_key"):
+            IMMICH_URL = str(_c.get("immich_url") or IMMICH_URL).rstrip("/")
+            IMMICH_API_KEY = str(_c["api_key"])
+            CONNECTION_SOURCE = "setup"
+    except (OSError, ValueError):
+        pass
+
+if not SESSION_SECRET:
+    try:
+        with open(SECRET_FILE) as _f:
+            SESSION_SECRET = _f.read().strip()
+    except OSError:
+        pass
+    if len(SESSION_SECRET) < 32:
+        SESSION_SECRET = secrets.token_hex(32)
+        try:
+            _write_private(SECRET_FILE, SESSION_SECRET)
+        except OSError:
+            pass  # still works, logins just end at the next restart

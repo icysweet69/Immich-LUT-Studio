@@ -103,9 +103,9 @@ button.busy::after { content: ""; position: absolute; width: 16px; height: 16px;
 button.ghost.busy::after, button.danger.busy::after { border-color: var(--text) transparent var(--text) transparent; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .btn input[type=file] { display: none; }
-select, input[type=text], input[type=password], input[type=email] { background: var(--field); color: var(--text);
+select, input[type=text], input[type=password], input[type=email], input[type=url] { background: var(--field); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 12px; min-height: 40px; font: inherit; transition: border-color .15s, box-shadow .15s; }
-select:hover, input[type=text]:hover, input[type=password]:hover { border-color: var(--accent-line); }
+select:hover, input[type=text]:hover, input[type=password]:hover, input[type=url]:hover { border-color: var(--accent-line); }
 select:focus, input:not([type=range]):not(.switch):focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 select { appearance: none; padding-right: 34px; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a7978a' stroke-width='1.6'/%3E%3C/svg%3E");
@@ -353,6 +353,15 @@ tr.fav td.name { color: var(--accent2); font-weight: 600; }
 .login .card > p.muted:first-of-type { font-size: 14px; margin-bottom: 8px !important; }
 .login .err { margin: 0; padding: 8px 12px; background: var(--bad-bg); border: 1px solid var(--bad-line); border-radius: var(--radius-sm); font-size: 13px; }
 .login button { min-height: 42px; margin-top: 4px; }
+/* first-run setup (same card, a little wider) */
+.setup .card { width: min(460px, 100%); gap: 10px; }
+.setup label { margin: 6px 0 -4px; font-size: 13px; font-weight: 600; color: var(--text); }
+.setup .hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.setup .hint p { margin: 8px 0 0; }
+.setup summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.setup code { font-size: 12px; padding: 1px 5px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
+.setup .ok { margin: 0; font-size: 15px; }
+.setup .btn { min-height: 42px; margin-top: 6px; text-decoration: none; }
 
 /* ---------- phone ---------- */
 @media (max-width: 700px) {

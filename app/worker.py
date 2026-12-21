@@ -677,6 +677,9 @@ def _worker_loop():
 def _watch_loop():
     time.sleep(5)
     while True:
+        if config.needs_setup():  # first-run setup not done yet
+            time.sleep(10)
+            continue
         _state["last_auto_run"] = db.now()
         submit_auto()
         _state["next_auto_run"] = time.time() + config.POLL_SECONDS

@@ -40,10 +40,20 @@ Current version: see `VERSION` (also shown in the web page header and on the log
 cd /opt
 git clone https://github.com/icysweet69/Immich-Lut-Studio.git immich-lut-studio
 cd immich-lut-studio
-cp .env.example .env
-nano .env            # fill in IMMICH_URL, IMMICH_API_KEY, SESSION_SECRET
-./update.sh          # downloads the ready-made image and starts the container
+./update.sh          # creates .env, downloads the ready-made image and starts the container
 ```
+
+Then open `http://<vm-ip>:8080` in a browser **on your home network**. On the very first start a
+**setup page** asks for two things:
+
+1. **Immich address**: `http://immich_server:2283` if Immich runs in Docker on the same machine and you
+   joined its network (see below), otherwise the address you open Immich with, e.g. `http://192.168.1.50:2283`.
+2. **Immich API key**: the key from step 1 (the page lists the 10 permissions again).
+
+LUT Studio tests both right away and tells you what is wrong (address not reachable, key not accepted,
+permission missing). Once they work it saves them in `data/connection.json` (readable only inside the
+container), creates the two input albums in Immich and sends you to the login page. The setup page only
+exists until this is done; after that it is gone.
 
 `./update.sh` pulls the published image `ghcr.io/icysweet69/immich-lut-studio:<version>` for the
 version in `VERSION`, which takes seconds. If that version has no published image yet, it builds the
@@ -53,16 +63,19 @@ Without `update.sh`, plain Docker Compose works too: `docker compose pull && doc
 uses the newest published image (`latest`). The image is built for amd64 (x86-64) machines; on other
 machines (e.g. ARM) use `./update.sh --build`.
 
-Then open `http://<vm-ip>:8080` in a browser **on your home network**.
+### Optional settings (`.env`)
 
-### The settings you must fill in (`.env`)
+Nothing in `.env` has to be filled in; the defaults work. `./update.sh` creates it from `.env.example` the
+first time. Change it with `nano .env`, then run `./update.sh` again.
 
 | Setting | What to put |
 |---|---|
-| `IMMICH_URL` | The address of your Immich server, e.g. `http://192.168.1.50:2283` |
-| `IMMICH_API_KEY` | The key from step 1 |
-| `SESSION_SECRET` | Any long random text (e.g. the output of `openssl rand -hex 32`) |
-| `AUTH_MODE` | `immich` (log in with your Immich email + password) or `local` |
+| `IMMICH_URL`, `IMMICH_API_KEY` | Instead of the setup page (handy for scripted installs). When `IMMICH_API_KEY` is set here, it always wins and the setup page never shows. |
+| `SESSION_SECRET` | Any long random text. Empty = LUT Studio makes one and keeps it in `data/session_secret`. |
+| `AUTH_MODE` | `immich` (log in with your Immich email + password, default) or `local` |
+
+**Changing the address or key later:** put the new values in `.env` (they win), or delete
+`data/connection.json` (`sudo rm data/connection.json`, the folder belongs to root) and run `docker restart immich-lut-studio`; the setup page then shows again.
 
 **Same Docker network as Immich (optional):** if Immich runs in Docker on the same VM, you can
 uncomment the `networks` lines in `docker-compose.yml` and use
@@ -283,8 +296,8 @@ so leave some free disk space for big 4K clips).
 
 ## 7. Troubleshooting
 
-* **"Immich unreachable"** → check `IMMICH_URL` from inside the container:
-  `docker exec immich-lut-studio python -c "import os,requests;print(requests.get(os.environ['IMMICH_URL']+'/api/server/ping').text)"`
+* **"Immich unreachable"** → check the Immich address from inside the container:
+  `docker exec immich-lut-studio python -c "from app import config;import requests;print(config.IMMICH_URL, requests.get(config.IMMICH_URL+'/api/server/ping').text)"`
 * **401/403 errors in the log** → the API key is missing a permission (see step 1).
 * **"Permission denied" on `/data` in the log** → the container runs without Linux capabilities
   (see Security), so `data/` must belong to root, as Docker creates it:
@@ -318,7 +331,7 @@ so leave some free disk space for big 4K clips).
 (permissions), but not to albums. A key with `asset.read`, `asset.view` and `asset.download`
 can technically read every photo of the account that created it (and photos shared with that
 account). The album restriction above is enforced by LUT Studio's code, not by Immich. So keep
-the key secret: it lives only in `.env` on the VM, is never shown in the web page and never
+the key secret: it lives only on the VM (in `data/connection.json` from the setup page, or in `.env`), is never shown in the web page and never
 sent anywhere except to your Immich server.
 
 **What each permission is for**

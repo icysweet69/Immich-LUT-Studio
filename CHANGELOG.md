@@ -2,6 +2,22 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.15.0] - 2026-12-21
+
+### Added
+- **First-run setup page**: without an API key in `.env`, the web page asks for the Immich address and API key
+  on the first start, tests them (clear messages for an unreachable address, a rejected key or a missing
+  permission), saves them in `data/connection.json` (readable only inside the container) and creates the input
+  albums. The page exists only until setup is done. `IMMICH_API_KEY` in `.env` still works and always wins, so
+  existing installs don't change.
+
+### Changed
+- `./update.sh` creates `.env` from `.env.example` when there is none, instead of stopping. Every setting in it
+  is now optional.
+- Without `SESSION_SECRET`, a random one is made once and kept in `data/session_secret`, so logins survive
+  restarts.
+- Install instructions in the README: clone, `./update.sh`, open the page.
+
 ## [0.14.0] - 2026-12-19
 
 ### Added
