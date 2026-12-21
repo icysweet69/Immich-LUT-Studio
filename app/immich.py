@@ -18,11 +18,15 @@ class ImmichError(Exception):
 
 class Immich:
     def __init__(self, base_url, api_key):
+        self._album_lock = threading.Lock()
+        self.configure(base_url, api_key)
+
+    def configure(self, base_url, api_key):
+        """(Re)connect, e.g. after the first-run setup page."""
         self.base = base_url.rstrip("/") + "/api"
         self.s = requests.Session()
         self.s.headers.update({"x-api-key": api_key, "Accept": "application/json"})
         self._albums = {}
-        self._album_lock = threading.Lock()
 
     def _req(self, method, path, **kw):
         kw.setdefault("timeout", 60)

@@ -4,7 +4,10 @@
 # if there is none (or you run ./update.sh --build), build the image here instead.
 set -e
 cd "$(dirname "$0")"
-[ -f .env ] || { echo "No .env found: copy .env.example to .env and fill it in first."; exit 1; }
+if [ ! -f .env ]; then
+  cp .env.example .env
+  echo "Created .env from .env.example. Open the web page to connect Immich (first-run setup)."
+fi
 export APP_VERSION="$(cat VERSION)"
 IMAGE="${LUT_STUDIO_IMAGE:-ghcr.io/icysweet69/immich-lut-studio}:$APP_VERSION"
 if [ "$1" != "--build" ] && echo "Pulling $IMAGE ..." && docker pull "$IMAGE"; then

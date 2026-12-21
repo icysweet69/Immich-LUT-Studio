@@ -161,6 +161,23 @@ def photo_iso(asset_id):
     return _isos[asset_id]
 
 
+_lens = OrderedDict()
+
+
+def lens_profile(asset_id):
+    """The camera's own lens correction from the cached RAW original (remembered), or None."""
+    if asset_id not in _lens:
+        _lens[asset_id] = processing.read_lens_profile(fetch_original(asset_id))
+        while len(_lens) > 500:
+            _lens.popitem(last=False)
+    return _lens[asset_id]
+
+
+def lens_for(asset_id, s):
+    """Lens profile to apply for these settings (None when off or the photo has none)."""
+    return lens_profile(asset_id) if s["lens"]["auto"] else None
+
+
 # ---------------- preview cache ----------------
 _previews = OrderedDict()
 _preview_lock = threading.Lock()
@@ -217,9 +234,9 @@ def final_size(full, s):
     return info
 
 
-def geometry(lin, full, s):
+def geometry(lin, full, s, cam=None):
     """Crop / rotate / lens correction -> (image, full size of the cropped photo)."""
-    return tools.apply_geometry(lin, s), tools.geo_frame(full, s)
+    return tools.apply_geometry(lin, s, cam), tools.geo_frame(full, s)
 
 
 def render_preview(asset_id, settings, max_side, before=False):
@@ -230,15 +247,17 @@ def render_preview(asset_id, settings, max_side, before=False):
         settings = settings or {}
         s = look.clean({"border": settings.get("border"), "crop": settings.get("crop"),
                         "rotate": settings.get("rotate"), "lens": settings.get("lens")})
-        lin, full = geometry(lin, full, s)
+        lin, full = geometry(lin, full, s, lens_for(asset_id, s))
         return processing.jpeg_bytes(processing.render(lin, None, s, frame=full)), final_size(full, s)
     s, lut = resolve(settings)
-    lin, full = geometry(lin, full, s)
+    cam = lens_for(asset_id, s)
+    lin, full = geometry(lin, full, s, cam)
     iso = photo_iso(asset_id)
     rgb = processing.render(lin, lut, s, seed=processing.seed_for(asset_id), frame=full, iso=iso)
     info = final_size(full, s)
     info["iso"] = iso
     info["denoise"] = processing.denoise_amount(s["denoise"], iso)
+    info["lens_auto"] = bool(cam)
     return processing.jpeg_bytes(rgb), info
 
 
@@ -255,12 +274,13 @@ def full_res(asset_id, s=None):
             _full.update(id=None, lin=None, geo=None, glin=None)
             lin, _ = decode_original(asset_id)
             _full.update(id=asset_id, lin=lin)
-        if s is None or not look.has_geometry(s):
+        cam = lens_for(asset_id, s) if s is not None else None
+        if s is None or not (look.has_geometry(s) or cam):
             return _full["lin"]
-        key = json.dumps(look.geometry_only(s), sort_keys=True)
+        key = json.dumps([look.geometry_only(s), cam], sort_keys=True)
         if _full["geo"] != key:
             _full.update(geo=None, glin=None)
-            _full.update(geo=key, glin=tools.apply_geometry(_full["lin"], s))
+            _full.update(geo=key, glin=tools.apply_geometry(_full["lin"], s, cam))
         return _full["glin"]
 
 
@@ -276,7 +296,7 @@ def render_crop(asset_id, settings, cx, cy, w=900, h=640, before=False):
     if before:
         return processing.jpeg_bytes(processing.render(crop, None, None, border=False), 92)
     base, _ = preview_base(asset_id)
-    base = tools.apply_geometry(base, s)
+    base = tools.apply_geometry(base, s, lens_for(asset_id, s))
     rgb = processing.render(crop, lut, s, seed=processing.seed_for(asset_id), frame=(fh, fw),
                             region=(x0, y0, x0 + w, y0 + h), context=base, border=False,
                             iso=photo_iso(asset_id))
@@ -348,9 +368,10 @@ def process_asset(raw_id, settings, mode, source_album_id, reprocess=False, reci
 
     _stage("Downloading and developing")
     lin, _ = decode_original(raw_id)
-    if look.has_geometry(s):
-        _stage("Cropping and straightening")
-        lin = tools.apply_geometry(lin, s)
+    cam = lens_for(raw_id, s)
+    if look.has_geometry(s) or cam:
+        _stage("Cropping and straightening" if look.has_geometry(s) else "Correcting the lens")
+        lin = tools.apply_geometry(lin, s, cam)
     src = fetch_original(raw_id)
     _stage("Applying the look")
     rgb8 = processing.render(lin, lut, s, seed=processing.seed_for(raw_id), iso=photo_iso(raw_id))
@@ -677,6 +698,9 @@ def _worker_loop():
 def _watch_loop():
     time.sleep(5)
     while True:
+        if config.needs_setup():  # first-run setup not done yet
+            time.sleep(10)
+            continue
         _state["last_auto_run"] = db.now()
         submit_auto()
         _state["next_auto_run"] = time.time() + config.POLL_SECONDS

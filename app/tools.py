@@ -2,7 +2,7 @@
 balance/exposure, sharpening, clarity, tone curve, per-colour HSL and split toning.
 
 All of them are off by default and only change the rendered copy; the original is never
-touched. Geometry (lens -> quarter turns/flips -> straighten -> crop) runs first, on the
+touched. Geometry (camera lens profile -> lens -> quarter turns/flips -> straighten -> crop) runs first, on the
 linear image, and is defined in fractions of the photo so a preview and the full-size file
 show the same part of the picture.
 """
@@ -87,9 +87,30 @@ def _warp_params(s, w, h):
     return th, k, rd, hi
 
 
-def apply_geometry(lin, s):
-    """Crop / rotate / lens-correct a linear image (any size; all in fractions of the photo)."""
+def camera_lens(lin, prof):
+    """Undo the lens distortion with the camera's own correction values (see
+    processing.read_lens_profile). Same size out; the camera's scale keeps the edges filled."""
+    k2, k4, k6, sc = prof
+    h, w = lin.shape[:2]
+    rd = math.hypot(w, h) / 2
+    src = np.ascontiguousarray(lin, np.float32)
+    out = np.empty((h, w, 3), np.float32)
+    px = np.arange(w, dtype=np.float32) + 0.5 - w / 2
+    for r0 in range(0, h, GEO_ROWS):
+        r1 = min(h, r0 + GEO_ROWS)
+        py = (np.arange(r0, r1, dtype=np.float32) + 0.5 - h / 2)[:, None]
+        rs2 = (px[None, :] ** 2 + py * py) * (sc * sc / (rd * rd))
+        f = sc * (1 + rs2 * (k2 + rs2 * (k4 + rs2 * k6)))
+        out[r0:r1] = _bilinear(src, px[None, :] * f + w / 2 - 0.5, py * f + h / 2 - 0.5)
+    return out
+
+
+def apply_geometry(lin, s, cam=None):
+    """Crop / rotate / lens-correct a linear image (any size; all in fractions of the photo).
+    cam = the camera's lens profile (RAW only), applied first when s["lens"]["auto"] is on."""
     from . import look
+    if cam and s["lens"]["auto"]:
+        lin = camera_lens(lin, cam)
     if not look.has_geometry(s):
         return lin
     r = s["rotate"]

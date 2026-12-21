@@ -351,6 +351,37 @@ def read_iso(path):
         return None
 
 
+RAW_LENS_TYPES = {"ORF", "ORI"}  # RAW types whose lens correction values we can read
+
+
+def read_lens_profile(path):
+    """The lens distortion correction a camera stored in its RAW file (the camera applies it to
+    its own JPEGs, LibRaw does not), as (k2, k4, k6, scale), or None.
+    Olympus / OM System ORF keep it in the ImageProcessing maker note, tag 0x150a: four numbers
+    of the polynomial  r_in = r * s * (1 + k2 (r s)^2 + k4 (r s)^4 + k6 (r s)^6), radii in
+    half-diagonals (same model as darktable's "embedded metadata" lens correction).
+    "0 0 0 1" means no correction. JPEGs are never corrected again: they already are."""
+    try:
+        res = subprocess.run(["exiftool", "-q", "-q", "-m", "-n", "-u", "-s", "-FileType",
+                              "-Olympus_ImageProcessing_0x150a", path],
+                             capture_output=True, text=True, timeout=20)
+        tags = {}
+        for line in res.stdout.splitlines():
+            k, _, v = line.partition(":")
+            tags[k.strip().lower()] = v.strip()
+        if tags.get("filetype", "").upper() not in RAW_LENS_TYPES:
+            return None
+        vals = tags.get("olympus_imageprocessing_0x150a", "").split()
+        if len(vals) != 4:
+            return None
+        k2, k4, k6, scale = (float(v) for v in vals)
+        if not (k2 or k4 or k6) or not 0.5 <= scale <= 1.5 or max(abs(k2), abs(k4), abs(k6)) > 2:
+            return None
+        return k2, k4, k6, scale
+    except Exception:
+        return None
+
+
 def denoise_amount(dn, iso):
     """0..1 noise reduction for a photo: the chosen strength, scaled by ISO when "follow ISO" is on
     (ISO 200 -> 0, 400 -> 0.2, 800 -> 0.4, 1600 -> 0.6, 3200 -> 0.8, 6400 and up -> 1)."""

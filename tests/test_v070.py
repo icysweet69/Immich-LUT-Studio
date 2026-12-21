@@ -19,6 +19,7 @@ DATA = tempfile.mkdtemp(prefix="ils-v070-")
 os.environ["DATA_DIR"] = DATA
 os.environ.setdefault("BUILTIN_LUT_DIR", os.path.join(DATA, "builtin"))
 os.environ["POLL_SECONDS"] = "100000"
+os.environ.setdefault("IMMICH_API_KEY", "test-key-not-used-fake-immich")  # skip the first-run setup page
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

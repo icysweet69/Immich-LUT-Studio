@@ -2,6 +2,33 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.15.0] - 2026-12-21
+
+### Added
+- **First-run setup page**: without an API key in `.env`, the web page asks for the Immich address and API key
+  on the first start, tests them (clear messages for an unreachable address, a rejected key or a missing
+  permission), saves them in `data/connection.json` (readable only inside the container) and creates the input
+  albums. The page exists only until setup is done. `IMMICH_API_KEY` in `.env` still works and always wins, so
+  existing installs don't change.
+- **Automatic lens correction for RAW files**: Olympus / OM System cameras store the lens distortion correction in
+  the RAW file and apply it to their own JPEGs, but LibRaw ignores it, so wide RAW shots looked bulged next to the
+  camera's JPEG. LUT Studio now reads those values (with exiftool) and applies them first, in previews, the 100 %
+  view and every run. On by default (automatic runs too, and existing recipes); switch it off per photo or recipe
+  under Crop → "Use the camera's own lens correction", which also says whether the photo has stored values.
+  JPEG/HEIC files are never corrected twice; other RAW types are left as they were.
+
+### Changed
+- `./update.sh` creates `.env` from `.env.example` when there is none, instead of stopping. Every setting in it
+  is now optional.
+- Without `SESSION_SECRET`, a random one is made once and kept in `data/session_secret`, so logins survive
+  restarts.
+- Install instructions in the README: clone, `./update.sh`, open the page.
+
+### Fixed
+- Editor: LUTs with long names (e.g. `Kodak_2383_D65_Rec709_...`) made the LUT list wider than the panel, so picking
+  one slid the list sideways and the other LUTs disappeared off the screen. Long names now wrap (two lines, full
+  name on hover) and the list keeps its scroll position.
+
 ## [0.14.0] - 2026-12-19
 
 ### Added
