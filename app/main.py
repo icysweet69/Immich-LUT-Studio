@@ -421,7 +421,8 @@ def preview(asset_id: str, s: str = "", size: int = 1200, before: bool = False):
                     headers={"Cache-Control": "no-store", "X-Final-Size": "%dx%d" % info["final"],
                              "X-Photo-Size": "%dx%d" % info["photo"], "X-Format-Extra": "%dx%d" % info["extra"],
                              "X-Photo-ISO": "%g" % info["iso"] if info.get("iso") else "",
-                             "X-Denoise": "%d" % round(100 * info.get("denoise", 0))})
+                             "X-Denoise": "%d" % round(100 * info.get("denoise", 0)),
+                             "X-Lens-Auto": "1" if info.get("lens_auto") else "0"})
 
 
 @app.get("/api/crop/{asset_id}")

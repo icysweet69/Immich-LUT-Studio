@@ -15,7 +15,8 @@
       # 0.14.0 editing tools, all optional and off by default:
       "crop": {"x", "y", "w", "h", "aspect"},            # 0..1 of the straightened photo; aspect "free"/"original"/"4:5"...
       "rotate": {"angle", "quarter", "flip_h", "flip_v"},  # straighten -45..45 deg, quarter turns 0..3
-      "lens": {"distortion", "vignetting"},             # -100..100 (+ = fixes barrel), 0..100
+      "lens": {"distortion", "vignetting", "auto"},     # -100..100 (+ = fixes barrel), 0..100;
+                                                        # auto = camera's own correction (RAW), default on
       "auto": {"wb", "exposure"},                       # one-tap fixes, bool
       "detail": {"sharpen", "radius", "clarity"},       # 0..100, 0..100, -100..100
       "curve": {"rgb", "r", "g", "b"},                  # point lists [[x, y], ...] in 0..1
@@ -48,7 +49,7 @@ CURVE_ID = [[0.0, 0.0], [1.0, 1.0]]
 DEFAULTS.update({
     "crop": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "aspect": "free"},
     "rotate": {"angle": 0.0, "quarter": 0, "flip_h": False, "flip_v": False},
-    "lens": {"distortion": 0.0, "vignetting": 0.0},
+    "lens": {"distortion": 0.0, "vignetting": 0.0, "auto": True},
     "auto": {"wb": False, "exposure": False},
     "detail": {"sharpen": 0.0, "radius": 30.0, "clarity": 0.0},
     "curve": {k: copy.deepcopy(CURVE_ID) for k in ("rgb", "r", "g", "b")},
@@ -164,6 +165,7 @@ def _clean_tools(s, d):
     ln = _part(s, "lens")
     d["lens"]["distortion"] = _num(ln.get("distortion", 0), -100, 100, 0)
     d["lens"]["vignetting"] = _num(ln.get("vignetting", 0), 0, 100, 0)
+    d["lens"]["auto"] = ln.get("auto") is not False
     a = _part(s, "auto")
     d["auto"] = {"wb": a.get("wb") is True, "exposure": a.get("exposure") is True}
     dt = _part(s, "detail")
