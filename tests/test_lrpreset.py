@@ -68,8 +68,10 @@ def test_xmp_translation():
     assert s["exposure"] == pytest.approx(0.4) and s["temp"] == 15 and s["tint"] == 4
     assert s["split"]["hi_sat"] == 20 and s["split"]["sh_hue"] == 200 and s["split"]["balance"] == 10
     assert s["detail"]["clarity"] == 12 and 20 < s["detail"]["sharpen"] < 30
-    assert s["grain"]["strength"] == 20 and s["grain"]["softness"] == 40
-    assert s["vignette"] == 20
+    assert s["grain"]["strength"] == 20 and s["grain"]["softness"] == 40 and s["grain"]["roughness"] == 60
+    assert s["vignette"] == 20 and s["vig"]["roundness"] == -50  # Lightroom roundness 0 = frame ellipse
+    assert s["basic"] == {"contrast": 20, "highlights": -35, "shadows": 25, "whites": 5, "blacks": -10}
+    assert s["detail"]["dehaze"] == 8 and s["detail"]["texture"] == 0 and s["calib"]["red_hue"] == 5
     assert s["hsl"]["orange_h"] == -6 and s["hsl"]["orange_l"] == 10
     assert s["hsl"]["blue_s"] < s["hsl"]["red_s"] < 0.1  # -5 sat +10 vib (half) roughly cancel; blue far lower
     rgb = s["curve"]["rgb"]
@@ -78,7 +80,8 @@ def test_xmp_translation():
     assert ys == sorted(ys) and len(rgb) <= 16
     assert s["curve"]["r"] != look.CURVE_ID and s["curve"]["g"] == look.CURVE_ID
     sk = " ".join(p["skipped"])
-    assert "Adobe Vivid" in sk and "Dehaze" in sk and "Masks" in sk and "calibration" in sk
+    assert "Adobe Vivid" in sk and "Masks" in sk
+    assert "Dehaze" not in sk and "calibration" not in sk.lower()
     # neutral defaults Lightroom always writes are not reported, nor the profile's own nested settings
     assert "Texture" not in sk and "noise" not in sk.lower() and "Vignette shape" not in sk
     assert s["exposure"] < 1 and look.has_curve(s)
@@ -89,10 +92,35 @@ def test_mono_and_absolute_wb():
     s = p["settings"]
     assert p["name"] == "mono" and all(s["hsl"][f"{b}_s"] == -100 for b in look.HSL_BANDS)
     assert 30 < s["temp"] < 60 and s["tint"] == pytest.approx(6.7)
-    assert s["vignette"] == 0 and any("White" in x for x in p["skipped"])
+    assert s["vignette"] == -15 and not p["skipped"]  # lighter corners are a tool now
     img = (np.random.default_rng(1).random((40, 60, 3)) ** 2.2).astype(np.float32)
     out = processing.render(img, None, s).astype(np.int16)
     assert np.abs(out[..., 0] - out[..., 2]).max() <= 2  # really black & white
+
+
+GRADE = """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+ <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Texture="-20" crs:Dehaze="-15"
+  crs:ColorGradeMidtoneHue="35" crs:ColorGradeMidtoneSat="12" crs:ColorGradeGlobalHue="210" crs:ColorGradeGlobalSat="5"
+  crs:ColorGradeShadowLum="+8" crs:ColorGradeBlending="70" crs:ParametricDarks="-12" crs:ParametricLights="+9"
+  crs:ParametricShadowSplit="20" crs:GreenSaturation="-25" crs:BlueHue="-30" crs:ShadowTint="+6"
+  crs:PostCropVignetteAmount="-30" crs:PostCropVignetteRoundness="+100" crs:PostCropVignetteFeather="80"
+  crs:PostCropVignetteHighlightContrast="40"/>
+</rdf:RDF></x:xmpmeta>"""
+
+
+def test_lightroom_tools_0170():
+    p = lrpreset.parse("grade.xmp", GRADE.encode())
+    s = p["settings"]
+    assert not p["skipped"]
+    assert s["detail"]["texture"] == -20 and s["detail"]["dehaze"] == -15
+    sp = s["split"]
+    assert (sp["mid_hue"], sp["mid_sat"], sp["gl_hue"], sp["gl_sat"], sp["sh_lum"], sp["blending"]) == (35, 12, 210, 5, 8, 70)
+    assert s["pcurve"]["darks"] == -12 and s["pcurve"]["lights"] == 9 and s["pcurve"]["split1"] == 20
+    assert s["calib"] == {"red_hue": 0, "red_sat": 0, "green_hue": 0, "green_sat": -25, "blue_hue": -30,
+                          "blue_sat": 0, "shadow_tint": 6}
+    assert s["vignette"] == 30 and s["vig"] == {"midpoint": 50, "roundness": 0, "feather": 80, "highlights": 40}
+    img = (np.random.default_rng(2).random((40, 60, 3)) ** 2.2).astype(np.float32)
+    assert np.abs(processing.render(img, None, s).astype(int) - processing.render(img, None, {})).mean() > 2
 
 
 def test_lrtemplate():

@@ -22,6 +22,17 @@
       "curve": {"rgb", "r", "g", "b"},                  # point lists [[x, y], ...] in 0..1
       "hsl": {"<band>_h", "<band>_s", "<band>_l"},       # -100..100 for 8 colour bands
       "split": {"hi_hue", "hi_sat", "sh_hue", "sh_sat", "balance"},
+      # 0.17.0 Lightroom-style tools, all optional and off by default:
+      "basic": {"contrast", "highlights", "shadows", "whites", "blacks"},   # -100..100, before the LUT
+      "detail": {..., "texture", "dehaze"},              # -100..100 each
+      "pcurve": {"shadows", "darks", "lights", "highlights", "split1", "split2", "split3"},
+                                                        # parametric curve -100..100, splits 0..100
+      "split": {..., "sh_lum", "hi_lum", "mid_hue", "mid_sat", "mid_lum",
+                "gl_hue", "gl_sat", "gl_lum", "blending"},   # full colour grading (3 wheels + global)
+      "calib": {"red_hue", "red_sat", "green_hue", "green_sat", "blue_hue", "blue_sat", "shadow_tint"},
+      "vignette": -100..100,                            # < 0 = lighter corners
+      "vig": {"midpoint", "roundness", "feather", "highlights"},   # 0..100, -100..0, 0..100, 0..100
+      "grain": {..., "roughness"},                      # 0..100, 50 = the grain before 0.17.0
     }
 
 Every effect is off by default (strength 0, borders 0, format "free"); with all of them
@@ -54,7 +65,18 @@ DEFAULTS.update({
     "detail": {"sharpen": 0.0, "radius": 30.0, "clarity": 0.0},
     "curve": {k: copy.deepcopy(CURVE_ID) for k in ("rgb", "r", "g", "b")},
     "hsl": {f"{b}_{c}": 0.0 for b in HSL_BANDS for c in "hsl"},
-    "split": {"hi_hue": 45.0, "hi_sat": 0.0, "sh_hue": 200.0, "sh_sat": 0.0, "balance": 0.0},
+    "split": {"hi_hue": 45.0, "hi_sat": 0.0, "sh_hue": 200.0, "sh_sat": 0.0, "balance": 0.0,
+              "sh_lum": 0.0, "hi_lum": 0.0, "mid_hue": 30.0, "mid_sat": 0.0, "mid_lum": 0.0,
+              "gl_hue": 30.0, "gl_sat": 0.0, "gl_lum": 0.0, "blending": 50.0},
+})
+DEFAULTS["detail"].update({"texture": 0.0, "dehaze": 0.0})
+DEFAULTS["grain"]["roughness"] = 50.0
+DEFAULTS.update({
+    "basic": {"contrast": 0.0, "highlights": 0.0, "shadows": 0.0, "whites": 0.0, "blacks": 0.0},
+    "pcurve": {"shadows": 0.0, "darks": 0.0, "lights": 0.0, "highlights": 0.0,
+               "split1": 25.0, "split2": 50.0, "split3": 75.0},
+    "calib": {k: 0.0 for k in ("red_hue", "red_sat", "green_hue", "green_sat", "blue_hue", "blue_sat", "shadow_tint")},
+    "vig": {"midpoint": 50.0, "roundness": 0.0, "feather": 50.0, "highlights": 0.0},
 })
 ASPECTS = {"free": None, "original": None, "1:1": 1.0, "4:5": 4 / 5, "5:4": 5 / 4, "3:2": 3 / 2, "2:3": 2 / 3,
            "4:3": 4 / 3, "3:4": 3 / 4, "16:9": 16 / 9, "9:16": 9 / 16, "65:24": 65 / 24}
@@ -89,7 +111,7 @@ def clean(s, lut=None):
     d["exposure"] = _num(s.get("exposure", 0), -3, 3, 0)
     d["temp"] = _num(s.get("temp", 0), -100, 100, 0)
     d["tint"] = _num(s.get("tint", 0), -100, 100, 0)
-    d["vignette"] = _num(s.get("vignette", 0), 0, 100, 0)
+    d["vignette"] = _num(s.get("vignette", 0), -100, 100, 0)
     dn = s.get("denoise") if isinstance(s.get("denoise"), dict) else {}
     d["denoise"]["strength"] = _num(dn.get("strength", 0), 0, 100, 0)
     d["denoise"]["iso"] = dn.get("iso") is not False
@@ -185,6 +207,32 @@ def _clean_tools(s, d):
     for k in ("hi_sat", "sh_sat"):
         sd[k] = _num(sp.get(k, 0), 0, 100, 0)
     sd["balance"] = _num(sp.get("balance", 0), -100, 100, 0)
+    for k in ("mid_hue", "gl_hue"):
+        sd[k] = _num(sp.get(k, sd[k]), 0, 360, sd[k])
+    for k in ("mid_sat", "gl_sat"):
+        sd[k] = _num(sp.get(k, 0), 0, 100, 0)
+    for k in ("sh_lum", "hi_lum", "mid_lum", "gl_lum"):
+        sd[k] = _num(sp.get(k, 0), -100, 100, 0)
+    sd["blending"] = _num(sp.get("blending", 50), 0, 100, 50)
+    d["detail"]["texture"] = _num(dt.get("texture", 0), -100, 100, 0)
+    d["detail"]["dehaze"] = _num(dt.get("dehaze", 0), -100, 100, 0)
+    for part in ("basic", "calib"):
+        src = _part(s, part)
+        for k in d[part]:
+            d[part][k] = _num(src.get(k, 0), -100, 100, 0)
+    pc, pd = _part(s, "pcurve"), d["pcurve"]
+    for k in ("shadows", "darks", "lights", "highlights"):
+        pd[k] = _num(pc.get(k, 0), -100, 100, 0)
+    # the three splits stay in order with a little room between them
+    s1 = _num(pc.get("split1", 25), 5, 85, 25)
+    s2 = _num(pc.get("split2", 50), s1 + 5, 90, 50)
+    s3 = _num(pc.get("split3", 75), s2 + 5, 95, 75)
+    pd.update(split1=s1, split2=s2, split3=s3)
+    v, vd = _part(s, "vig"), d["vig"]
+    vd["midpoint"] = _num(v.get("midpoint", 50), 0, 100, 50)
+    vd["roundness"] = _num(v.get("roundness", 0), -100, 0, 0)
+    vd["feather"] = _num(v.get("feather", 50), 0, 100, 50)
+    vd["highlights"] = _num(v.get("highlights", 0), 0, 100, 0)
 
 
 def has_geometry(s):
@@ -202,7 +250,20 @@ def has_hsl(s):
 
 
 def has_split(s):
-    return s["split"]["hi_sat"] > 0 or s["split"]["sh_sat"] > 0
+    sp = s["split"]
+    return any(sp[k] != 0 for k in ("hi_sat", "sh_sat", "mid_sat", "gl_sat", "sh_lum", "hi_lum", "mid_lum", "gl_lum"))
+
+
+def has_basic(s):
+    return any(v != 0 for v in s["basic"].values())
+
+
+def has_pcurve(s):
+    return any(s["pcurve"][k] != 0 for k in ("shadows", "darks", "lights", "highlights"))
+
+
+def has_calib(s):
+    return any(v != 0 for v in s["calib"].values())
 
 
 def geometry_only(s):
@@ -245,6 +306,12 @@ def summary(s):
             parts.append(f"{k} {s[k]['strength']:g}")
     if s["vignette"]:
         parts.append(f"vignette {s['vignette']:g}")
+    if has_basic(s):
+        parts.append("tone sliders")
+    if s["detail"]["dehaze"]:
+        parts.append(f"dehaze {s['detail']['dehaze']:+g}")
+    if s["detail"]["texture"]:
+        parts.append(f"texture {s['detail']['texture']:+g}")
     if s["crop"]["w"] < 1 or s["crop"]["h"] < 1 or s["crop"]["aspect"] not in ("free", "original"):
         parts.append("crop" + (f" {s['crop']['aspect']}" if s["crop"]["aspect"] not in ("free", "original") else ""))
     r = s["rotate"]
@@ -264,12 +331,14 @@ def summary(s):
         parts.append(f"sharpen {s['detail']['sharpen']:g}")
     if s["detail"]["clarity"]:
         parts.append(f"clarity {s['detail']['clarity']:+g}")
-    if has_curve(s):
+    if has_curve(s) or has_pcurve(s):
         parts.append("tone curve")
     if has_hsl(s):
         parts.append("HSL")
     if has_split(s):
-        parts.append("split toning")
+        parts.append("colour grading")
+    if has_calib(s):
+        parts.append("calibration")
     if has_border(s):
         parts.append("border")
     return ", ".join(parts)
@@ -282,13 +351,15 @@ COPY_GROUPS = {
     "denoise": ("denoise",),
     "glow": ("halation", "bloom"),
     "grain": ("grain",),
-    "vignette": ("vignette",),
+    "vignette": ("vignette", "vig"),
     "border": ("border",),
     "crop": ("crop", "rotate"),
     "lens": ("lens",),
     "auto": ("auto",),
     "detail": ("detail",),
-    "curve": ("curve",),
+    "curve": ("curve", "pcurve"),
+    "basic": ("basic",),
+    "calib": ("calib",),
     "hsl": ("hsl",),
     "split": ("split",),
 }

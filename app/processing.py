@@ -193,6 +193,38 @@ def vignette_factor(h, w, strength):
     return 1 - strength * 0.75 * np.power(d, 2.2)
 
 
+def look_defaults():
+    from . import look
+    return look.DEFAULTS
+
+
+def vignette_shaped(block, xs, yf, aspect, amt, vo):
+    """Vignette with Lightroom-style shape options. xs: -1..1 across the frame (columns),
+    yf: -1..1 down the frame (these rows). amt -1..1 (< 0 = lighter corners).
+    roundness 0 = round (the plain vignette), -50 = follows the frame's shape as an
+    ellipse, -100 = rounded rectangle; midpoint moves where it starts; feather = softness;
+    highlights keeps bright parts (lights, sky) from being darkened."""
+    q = -vo["roundness"] / 100.0
+    if q <= 0.5:
+        yc = aspect * (1 - 2 * q) + 2 * q          # circle (q=0) -> frame ellipse (q=0.5)
+        yy = yf * yc
+        d = np.sqrt(xs[None, :] ** 2 + yy[:, None] ** 2) / np.sqrt(1 + yc ** 2)
+    else:
+        n = 2 + (q - 0.5) * 12                     # ellipse -> rounded rectangle
+        d = ((np.abs(xs[None, :]) ** n + np.abs(yf[:, None]) ** n) / 2) ** (1 / n)
+    d = d * 2.0 ** ((50.0 - vo["midpoint"]) / 50.0)
+    g = np.power(np.minimum(d, 1.6), 2.2 * 2.0 ** ((50.0 - vo["feather"]) / 25.0))
+    g = np.minimum(g, 1.0 / 0.75)
+    if amt > 0:
+        f = 1 - amt * 0.75 * g
+        if vo["highlights"]:
+            hl = _smoothstep(0.55, 0.95, block @ LUMA) * (vo["highlights"] / 100.0)
+            f = f + (1 - f) * hl
+        return block * np.maximum(f, 0.0)[..., None]
+    k = (-amt * 0.75 * g)[..., None]
+    return block + (1 - block) * k
+
+
 # ---------------- shared pipeline ----------------
 # One function renders previews (any size), 100 % crops, the Compare grid, manual, set and
 # automatic runs. Everything that depends on position or size is defined relative to the
@@ -311,7 +343,7 @@ def grain_cell(size):
 def _grain_lattice(fh, fw, g, seed, colour):
     """Noise on a grid of film "grains" laid over the full-size frame: two scales mixed
     (irregular clumps), softened, normalised. Same seed + settings = same pattern."""
-    key = (fh, fw, g["size"], g["softness"], seed, colour)
+    key = (fh, fw, g["size"], g["softness"], g.get("roughness", 50.0), seed, colour)
     if key in _lattices:
         _lattices.move_to_end(key)
         return _lattices[key]
@@ -322,7 +354,7 @@ def _grain_lattice(fh, fw, g, seed, colour):
     for _ in range(4 if colour else 1):
         f = rng.standard_normal((lh, lw), dtype=np.float32) * 0.8
         coarse = rng.standard_normal((lh // 2 + 3, lw // 2 + 3), dtype=np.float32)
-        f += 0.6 * _resize_f(coarse, (lw, lh), box=(0, 0, lw / 2, lh / 2), resample=Image.BILINEAR)
+        f += 1.2 * g.get("roughness", 50.0) / 100.0 * _resize_f(coarse, (lw, lh), box=(0, 0, lw / 2, lh / 2), resample=Image.BILINEAR)
         f = _blur(f, 1.2 * g["softness"] / 100.0)
         f -= f.mean()
         f /= max(float(f.std()), 1e-6)
@@ -502,6 +534,7 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
         if context is not None:
             context = denoise(context, dn, context.shape[0] / fh)
     lin = tools.sharpen(lin, s, h / max(1.0, y1 - y0), _blur)
+    lin = tools.texture(lin, s, h / max(1.0, y1 - y0), _blur)
     wb = wb * tools.auto_gain(lin if context is None else context, s, wb)
 
     clar = s["detail"]["clarity"] / 100.0
@@ -511,7 +544,15 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
         small = resize_linear(src, max(16, int(max(src.shape[:2]) * f))) if f < 1 else src
         clayer = tools.clarity_layer(_linear_to_srgb(small * wb), _blur)
         csx, csy = clayer.shape[1] / fw, clayer.shape[0] / fh
+    dhz = s["detail"]["dehaze"] / 100.0
+    if dhz:
+        src = lin if context is None else context
+        f = min(1.0, tools.DEHAZE_SIDE / min(src.shape[:2]))
+        small = resize_linear(src, max(16, int(max(src.shape[:2]) * f))) if f < 1 else src
+        hzmap, air = tools.dehaze_layer(np.clip(_linear_to_srgb(small * wb), 0, 1), dhz, _blur)
+        hsx, hsy = hzmap.shape[1] / fw, hzmap.shape[0] / fh
     ptools = tools.prepare(s)
+    pre = tools.prepare_pre(s)
 
     glow = glow_layer(lin if context is None else context, wb, s)
     if glow is not None:
@@ -519,6 +560,8 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
         gsx, gsy = gw / fw, gh / fh
 
     vig = s["vignette"] / 100.0
+    vo = s["vig"]
+    vshape = vo != look_defaults()["vig"]
     xs = (x0 + np.arange(w, dtype=np.float32) * ((x1 - x0) / w) - fw / 2) / (fw / 2)
     aspect = fh / fw
 
@@ -535,21 +578,31 @@ def render(lin, lut=None, settings=None, seed=0, frame=None, region=None, contex
         fy0 = y0 + r0 * (y1 - y0) / h
         fy1 = y0 + r1 * (y1 - y0) / h
         block = lin[r0:r1] * wb
+        if "calib" in pre:
+            block = np.maximum(block @ pre["calib"].T, 0.0)
         if glow is not None:
             gbox = (x0 * gsx, fy0 * gsy, x1 * gsx, fy1 * gsy)
             block += np.maximum(_resize_rgb(glow, (w, r1 - r0), box=gbox), 0.0)
         block = _linear_to_srgb(block)
+        if dhz:
+            hb = _resize_f(hzmap, (w, r1 - r0), box=(x0 * hsx, fy0 * hsy, x1 * hsx, fy1 * hsy))
+            block = np.clip(tools.apply_dehaze(block, hb, air, dhz), 0.0, 1.0)
         if clar:
             cbase = _resize_f(clayer, (w, r1 - r0), box=(x0 * csx, fy0 * csy, x1 * csx, fy1 * csy))
             block = np.clip(tools.apply_clarity(block, cbase, clar), 0.0, 1.0)
+        if pre:
+            block = np.clip(tools.pre_look(block, pre), 0.0, 1.0)
         if lut is not None:
             block = apply_look(block.reshape(-1, 3), lut, strength).reshape(block.shape)
         if ptools:
             block = tools.colour_tools(block, ptools)
-        if vig > 0:
+        if vig > 0 and not vshape:
             ys = (y0 + np.arange(r0, r1, dtype=np.float32) * ((y1 - y0) / h) - fh / 2) / (fh / 2) * aspect
             d = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(1 + aspect ** 2)
             block *= (1 - vig * 0.75 * np.power(d, 2.2))[..., None]
+        elif vig:
+            yf = (y0 + np.arange(r0, r1, dtype=np.float32) * ((y1 - y0) / h) - fh / 2) / (fh / 2)
+            block = vignette_shaped(block, xs, yf, aspect, vig, vo)
         if gamt > 0:
             box = (x0 / cell + 3, fy0 / cell + 3, x1 / cell + 3, fy1 / cell + 3)
             luma = block @ LUMA

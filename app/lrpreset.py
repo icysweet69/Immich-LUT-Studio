@@ -1,15 +1,15 @@
 """Import Lightroom / Camera Raw presets (.xmp, older .lrtemplate) as recipe settings.
 
 A preset is a list of "crs:" develop settings. Each one that LUT Studio has a tool for is
-translated to that tool; the rest (Adobe camera profiles, masks, dehaze, texture, calibration,
-...) is listed as skipped, so the user knows where the result will differ from Lightroom.
+translated to that tool; the rest (Adobe camera profiles, masks, defringe, transform, ...) is
+listed as skipped, so the user knows where the result will differ from Lightroom.
 
     parse(filename, data) -> {"name", "settings", "imported": [...], "skipped": [...]}
 
 The result is an approximation: Lightroom works on its own colour space and profile; here the
-values are scaled to LUT Studio's sliders, and the basic tone sliders (contrast, highlights,
-shadows, whites, blacks, parametric curve) are baked into the RGB tone curve together with
-the preset's point curve.
+values are scaled to LUT Studio's sliders. Since 0.17.0 every basic tone slider, the parametric
+curve, dehaze, texture, full colour grading, calibration and the vignette shape have their own
+tool (before, tone was baked into the RGB curve and the rest was skipped).
 """
 import math
 import os
@@ -28,14 +28,6 @@ BANDS = ("Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"
 # Settings that have no LUT Studio equivalent: (keys, what to tell the user). Listed only when
 # one of the keys is set to something other than 0 (Lightroom writes many neutral defaults).
 SKIP = [
-    (("Dehaze",), "Dehaze"),
-    (("Texture",), "Texture"),
-    (("ColorGradeMidtoneSat",), "Colour grading: midtones wheel"),
-    (("ColorGradeGlobalSat",), "Colour grading: global wheel"),
-    (("ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum"),
-     "Colour grading: luminance sliders"),
-    (("RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation", "ShadowTint"),
-     "Camera calibration"),
     (("DefringePurpleAmount", "DefringeGreenAmount"), "Defringe"),
     (("AutoLateralCA",), "Chromatic aberration removal"),
     (("LensProfileEnable",), "Lens profile (LUT Studio uses the camera's own RAW correction instead)"),
@@ -144,11 +136,6 @@ def _read_lrtemplate(text):
 
 
 # ---------------- tone ----------------
-def _bump(x, centre, width):
-    """Smooth bump that is 0 at both ends of the range (so black stays black, white stays white)."""
-    return np.exp(-((x - centre) / width) ** 2) * np.clip(4 * x * (1 - x), 0, 1) ** 0.5
-
-
 def _points(lis):
     pts = []
     for s in lis:
@@ -170,41 +157,29 @@ def _is_straight(pts):
     return not pts or all(abs(a - b) < 1e-3 for a, b in pts)
 
 
-def _tone(v, curves, done):
-    """Basic tone sliders + parametric curve + point curve -> one 0..1 function, or None."""
+def _basic(v, done):
+    """Contrast / highlights / shadows / whites / blacks -> LUT Studio's tone sliders (1:1)."""
     g = lambda k: _num(v.get(k + "2012", v.get(k))) or 0.0  # noqa: E731  (PV2012 name, else older one)
-    contrast, hi, sh, wh, bl = g("Contrast"), g("Highlights"), g("Shadows"), g("Whites"), g("Blacks")
+    b = {"contrast": g("Contrast"), "highlights": g("Highlights"), "shadows": g("Shadows"),
+         "whites": g("Whites"), "blacks": g("Blacks")}
     if not _num(v.get("Highlights2012")) and _num(v.get("HighlightRecovery")):
-        hi = -_num(v["HighlightRecovery"])
+        b["highlights"] = -_num(v["HighlightRecovery"])
     if not _num(v.get("Shadows2012")) and _num(v.get("FillLight")):
-        sh = _num(v["FillLight"])
-    par = {k: _num(v.get("Parametric" + k)) or 0.0 for k in ("Shadows", "Darks", "Lights", "Highlights")}
-    split = [(_num(v.get(f"Parametric{k}Split")) or d) / 100.0
-             for k, d in (("Shadow", 25), ("Midtone", 50), ("Highlight", 75))]
-    pc = _points(curves.get("ToneCurvePV2012") or curves.get("ToneCurve") or [])
-    if not any((contrast, hi, sh, wh, bl, *par.values())) and _is_straight(pc):
+        b["shadows"] = _num(v["FillLight"])
+    for k, amt in b.items():
+        if amt:
+            done.append(f"{k.capitalize()} {amt:+g}")
+    return {k: max(-100.0, min(100.0, x)) for k, x in b.items()} if any(b.values()) else None
+
+
+def _pcurve(v, done):
+    par = {k.lower(): _num(v.get("Parametric" + k)) or 0.0 for k in ("Shadows", "Darks", "Lights", "Highlights")}
+    if not any(par.values()):
         return None
-    x = np.linspace(0, 1, 256)
-    y = x.copy()
-    if contrast:
-        s = y * y * (3 - 2 * y)
-        y = y + (contrast / 100.0) * 0.6 * (s - y)
-        done.append(f"Contrast {contrast:+g}")
-    for amt, c, w, label in ((sh, 0.25, 0.2, "Shadows"), (hi, 0.75, 0.2, "Highlights"),
-                             (bl, 0.08, 0.1, "Blacks"), (wh, 0.92, 0.1, "Whites")):
-        if amt:
-            y = y + (amt / 100.0) * 0.12 * _bump(y, c, w)
-            done.append(f"{label} {amt:+g}")
-    centres = [split[0] / 2, (split[0] + split[1]) / 2, (split[1] + split[2]) / 2, (split[2] + 1) / 2]
-    for (k, amt), c in zip(par.items(), centres):
-        if amt:
-            y = y + (amt / 100.0) * 0.12 * _bump(y, c, 0.15)
-    if any(par.values()):
-        done.append("Parametric tone curve")
-    if not _is_straight(pc):
-        y = _apply_points(y, pc)
-        done.append("Point tone curve")
-    return np.maximum.accumulate(np.clip(y, 0, 1))
+    for i, (k, d) in enumerate((("Shadow", 25), ("Midtone", 50), ("Highlight", 75))):
+        par[f"split{i + 1}"] = _num(v.get(f"Parametric{k}Split")) or d
+    done.append("Parametric tone curve")
+    return par
 
 
 def _sample(y, n=14):
@@ -249,10 +224,17 @@ def translate(v, curves, extra):
         s.setdefault("auto", {})["exposure"] = True
         done.append("Auto tone (as auto exposure)")
 
-    tone = _tone(v, curves, done)
+    basic = _basic(v, done)
+    if basic:
+        s["basic"] = basic
+    par = _pcurve(v, done)
+    if par:
+        s["pcurve"] = par
     curve = {}
-    if tone is not None:
-        curve["rgb"] = _sample(tone)
+    pc = _channel(curves.get("ToneCurvePV2012") or curves.get("ToneCurve"))
+    if pc:
+        curve["rgb"] = pc
+        done.append("Point tone curve")
     for k, key in (("r", "Red"), ("g", "Green"), ("b", "Blue")):
         c = _channel(curves.get(f"ToneCurvePV2012{key}") or curves.get(f"ToneCurve{key}"))
         if c:
@@ -282,13 +264,39 @@ def translate(v, curves, extra):
     if any(abs(x) > 1e-6 for x in hsl.values()):
         s["hsl"] = {k: max(-100.0, min(100.0, round(x, 1))) for k, x in hsl.items()}
 
-    if n("SplitToningHighlightSaturation") or n("SplitToningShadowSaturation"):
-        s["split"] = {"hi_hue": n("SplitToningHighlightHue", 45), "hi_sat": n("SplitToningHighlightSaturation"),
-                      "sh_hue": n("SplitToningShadowHue", 200), "sh_sat": n("SplitToningShadowSaturation"),
-                      "balance": n("SplitToningBalance", n("ColorGradeBalance"))}
+    grade = {"hi_hue": n("SplitToningHighlightHue", 45), "hi_sat": n("SplitToningHighlightSaturation"),
+             "sh_hue": n("SplitToningShadowHue", 200), "sh_sat": n("SplitToningShadowSaturation"),
+             "balance": n("SplitToningBalance", n("ColorGradeBalance")),
+             "mid_hue": n("ColorGradeMidtoneHue", 30), "mid_sat": n("ColorGradeMidtoneSat"),
+             "gl_hue": n("ColorGradeGlobalHue", 30), "gl_sat": n("ColorGradeGlobalSat"),
+             "sh_lum": n("ColorGradeShadowLum"), "mid_lum": n("ColorGradeMidtoneLum"),
+             "hi_lum": n("ColorGradeHighlightLum"), "gl_lum": n("ColorGradeGlobalLum"),
+             "blending": n("ColorGradeBlending", 50)}
+    if grade["hi_sat"] or grade["sh_sat"]:
         done.append("Split toning / colour grading shadows + highlights")
+    if grade["mid_sat"] or grade["mid_lum"]:
+        done.append("Colour grading: midtones")
+    if grade["gl_sat"] or grade["gl_lum"]:
+        done.append("Colour grading: global")
+    if grade["sh_lum"] or grade["hi_lum"]:
+        done.append("Colour grading: luminance")
+    if any(grade[k] for k in ("hi_sat", "sh_sat", "mid_sat", "gl_sat", "sh_lum", "mid_lum", "hi_lum", "gl_lum")):
+        s["split"] = grade
+        if grade["blending"] != 50:
+            done.append(f"Colour grading blending {grade['blending']:g}")
+
+    calib = {"red_hue": n("RedHue"), "red_sat": n("RedSaturation"), "green_hue": n("GreenHue"),
+             "green_sat": n("GreenSaturation"), "blue_hue": n("BlueHue"), "blue_sat": n("BlueSaturation"),
+             "shadow_tint": n("ShadowTint")}
+    if any(calib.values()):
+        s["calib"] = calib
+        done.append("Calibration (red / green / blue primaries" + (", shadow tint)" if calib["shadow_tint"] else ")"))
 
     detail = {}
+    for k, label in (("Texture", "texture"), ("Dehaze", "dehaze")):
+        if n(k):
+            detail[label] = n(k)
+            done.append(f"{k} {n(k):+g}")
     if n("Clarity2012", n("Clarity")):
         detail["clarity"] = n("Clarity2012", n("Clarity"))
         done.append(f"Clarity {detail['clarity']:+g}")
@@ -305,15 +313,19 @@ def translate(v, curves, extra):
 
     if n("GrainAmount"):
         s["grain"] = {"strength": n("GrainAmount") * 0.8, "size": n("GrainSize", 25),
-                      "softness": 100 - n("GrainFrequency", 50), "colour": 0}
+                      "roughness": n("GrainFrequency", 50), "colour": 0}
         done.append(f"Grain {n('GrainAmount'):g}")
 
     vig = n("PostCropVignetteAmount")
-    if vig < 0:
-        s["vignette"] = -vig
-        done.append(f"Vignette {vig:g}")
-    elif vig > 0:
-        skipped.append("White (lightening) vignette")
+    if vig:
+        s["vignette"] = -vig  # Lightroom: negative = darker corners; LUT Studio: positive
+        # Lightroom roundness: +100 circle, 0 frame ellipse, -100 rounded rectangle.
+        # LUT Studio: 0 circle, -50 frame ellipse, -100 rounded rectangle.
+        s["vig"] = {"midpoint": n("PostCropVignetteMidpoint", 50),
+                    "roundness": (n("PostCropVignetteRoundness") - 100) / 2,
+                    "feather": n("PostCropVignetteFeather", 50),
+                    "highlights": n("PostCropVignetteHighlightContrast")}
+        done.append(f"Vignette {vig:g}" + (" (lighter corners)" if vig > 0 else "") + " with its shape")
 
     if n("LensManualDistortionAmount") or n("VignetteAmount") > 0:
         s["lens"] = {"distortion": n("LensManualDistortionAmount"), "vignetting": max(0.0, n("VignetteAmount"))}
