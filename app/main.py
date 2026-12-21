@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 import json
 
-from . import __version__, config, db, look, lutconvert, luts, processing, recipes, video, worker
+from . import __version__, config, db, look, lrpreset, lutconvert, luts, processing, recipes, video, worker
 from .immich import UUID_RE, client
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -569,6 +569,30 @@ def recipe_favorite(rid: str):
     r = recipes.get(rid)
     db.log(f"Favourite recipe is now '{r['name']}' (used for automatic runs)")
     return {"ok": True}
+
+
+@app.post("/api/recipes/import")
+async def recipe_import(files: list[UploadFile] = File(...), lut: str = Form("")):
+    """Lightroom / Camera Raw presets (.xmp, .lrtemplate) -> one new recipe each. The files are
+    only read, never stored. Returns per file: the recipe, what was translated and what was skipped."""
+    if len(files) > 50:
+        raise HTTPException(400, "Up to 50 presets at a time")
+    lut = lut or None
+    _check_lut({"lut": lut})
+    out = []
+    for f in files:
+        data = await f.read(lrpreset.MAX_BYTES + 1)
+        try:
+            p = lrpreset.parse(f.filename, data)
+        except lrpreset.PresetError as e:
+            out.append({"file": f.filename, "error": str(e)})
+            continue
+        s = dict(p["settings"], lut=lut, strength=None)
+        r = _recipe_errors(lambda: recipes.create(p["name"], s))
+        db.log(f"Recipe '{r['name']}' imported from a Lightroom preset: {look.summary(look.clean(r['settings']))}")
+        out.append({"file": f.filename, "recipe": r, "imported": p["imported"], "skipped": p["skipped"],
+                    "empty": p["empty"]})
+    return out
 
 
 @app.get("/api/favorite")
