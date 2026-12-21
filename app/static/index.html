@@ -906,8 +906,8 @@ function renderLooks() {
   // so the LUT you just picked jumped out of view.
   const list = $('#lookList'), keep = [list.scrollTop, list.scrollLeft];
   list.innerHTML = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
-      class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''} ${l.source === 'missing' ? 'missing' : ''}" data-look="${esc(l.id)}">
-      <span class="nm">${esc(l.name)}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Used by the favourite recipe">★</span>' : ''}
+      class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''} ${l.source === 'missing' ? 'missing' : ''}" data-look="${esc(l.id)}" title="${esc(l.name)}">
+      <span class="nm">${esc(l.name).replace(/_/g, '_<wbr>')}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Used by the favourite recipe">★</span>' : ''}
       ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
   [list.scrollTop, list.scrollLeft] = keep;
   document.querySelectorAll('#lookList .look').forEach(b => b.onclick = () => {

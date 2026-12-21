@@ -214,7 +214,11 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px va
 .fav-toggle.on { color: var(--accent2); border-color: var(--accent-line); background: var(--warn-bg); cursor: default; }
 .fav-toggle.on .star-ico { color: var(--accent2); }
 /* look picker */
-.looks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 300px; overflow-y: auto; padding: 2px; margin: 0 -2px; }
+.looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-height: 300px; overflow-y: auto; overflow-x: hidden;
+  padding: 2px; margin: 0 -2px; }
+/* long uploaded names (Kodak_2383_D65_...) wrap inside their button instead of widening the list */
+.look .nm { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.look:has(.yours) { padding-bottom: 16px; }
 .look { position: relative; justify-content: flex-start; text-align: left; white-space: normal; background: var(--field); color: var(--text);
   border: 1px solid var(--line); box-shadow: none; font-weight: 500; font-size: 13px; line-height: 1.25; min-height: 42px; padding: 7px 26px 7px 10px; }
 .look:hover { filter: none; border-color: var(--line2); background: var(--hover-strong); }

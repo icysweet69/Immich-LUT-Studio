@@ -25,7 +25,9 @@ All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 - Install instructions in the README: clone, `./update.sh`, open the page.
 
 ### Fixed
-- Editor: picking a LUT no longer makes the LUT list jump back to the start in some browsers.
+- Editor: LUTs with long names (e.g. `Kodak_2383_D65_Rec709_...`) made the LUT list wider than the panel, so picking
+  one slid the list sideways and the other LUTs disappeared off the screen. Long names now wrap (two lines, full
+  name on hover) and the list keeps its scroll position.
 
 ## [0.14.0] - 2026-12-19
 
