@@ -252,7 +252,27 @@
         <p class="muted small">A recipe keeps LUT, strength, exposure, white balance, noise reduction, halation, bloom, grain, vignette and border.
           Keep as many recipes as you want and pick any of them in the editor. The ★ auto recipe is used for everything in <b id="autoNameF"></b> and is where the editor starts.</p>
       </div>
-      <div class="actions"><button type="button" id="recNew">+ New recipe</button></div>
+      <div class="actions"><button type="button" id="recNew">+ New recipe</button>
+        <button type="button" class="ghost" id="lrOpen">Import Lightroom preset…</button></div>
+    </div>
+    <div class="panel lut-upload lr-import" id="lrPanel" hidden>
+      <p><b>Import Lightroom presets</b> <span class="muted small">(.xmp from Lightroom / Camera Raw, or older .lrtemplate)</span></p>
+      <p class="muted small">Each preset becomes a new recipe. Exposure, white balance, contrast, highlights, shadows, tone curves,
+        HSL, split toning, clarity, sharpening, noise reduction, grain and vignette are translated to LUT Studio's tools, so the
+        result is close to Lightroom, not identical. Adobe profiles, masks, dehaze and texture can't be copied; each import lists what was left out.
+        The files are only read, not kept.</p>
+      <div class="up-row">
+        <label class="btn ghost">Choose presets
+          <input type="file" id="lrFiles" accept=".xmp,.lrtemplate" multiple hidden></label>
+        <span class="muted small up-name" id="lrFileName">No file chosen</span>
+      </div>
+      <div class="up-row">
+        <label class="field-label" for="lrLut">LUT for the new recipes</label>
+        <select id="lrLut"></select>
+      </div>
+      <div class="up-row"><button type="button" id="lrGo" disabled>Import</button>
+        <button type="button" class="ghost" id="lrClose">Close</button></div>
+      <div id="lrResult" class="lr-result"></div>
     </div>
     <p class="muted small" id="recPrevNote"></p>
     <div class="rec-grid" id="recGrid"></div>
@@ -2240,6 +2260,33 @@ $('#recNew').onclick = async e => {
     const n = await post('/api/recipes', {name: name.trim(), settings: state.s});
     toast(`Recipe "${n.name}" saved. You now have ${state.recipes.length + 1} recipes.`); await openRecipesPage(); });
 };
+
+// ---------- Lightroom preset import ----------
+$('#lrOpen').onclick = () => {
+  const p = $('#lrPanel'); p.hidden = !p.hidden; if (p.hidden) return;
+  $('#lrLut').innerHTML = '<option value="">No LUT (only the preset\'s settings)</option>' + state.luts.map(l =>
+    `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
+  p.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+};
+$('#lrClose').onclick = () => { $('#lrPanel').hidden = true; };
+$('#lrFiles').onchange = e => {
+  const fs = [...e.target.files];
+  $('#lrFileName').textContent = fs.length ? (fs.length === 1 ? fs[0].name : `${fs.length} presets`) : 'No file chosen';
+  $('#lrGo').disabled = !fs.length;
+};
+$('#lrGo').onclick = e => busy(e.currentTarget, async () => {
+  const fs = [...$('#lrFiles').files]; if (!fs.length) return;
+  const fd = new FormData(); fs.forEach(f => fd.append('files', f)); fd.append('lut', $('#lrLut').value);
+  const res = await api('/api/recipes/import', {method: 'POST', body: fd});
+  const ok = res.filter(r => r.recipe);
+  $('#lrResult').innerHTML = res.map(r => r.error
+    ? `<div class="lr-item bad"><b>${esc(r.file)}</b><span class="err small">${esc(r.error)}</span></div>`
+    : `<div class="lr-item"><b>✓ ${esc(r.recipe.name)}</b>
+        <span class="small">${r.empty ? 'Nothing in this preset could be translated, so the recipe is plain.' : 'Translated: ' + esc(r.imported.join(', '))}</span>
+        ${r.skipped.length ? `<span class="muted small">Left out: ${esc(r.skipped.join(', '))}</span>` : ''}</div>`).join('');
+  $('#lrFiles').value = ''; $('#lrFileName').textContent = 'No file chosen'; $('#lrGo').disabled = true;
+  if (ok.length) { toast(`Imported ${ok.length} preset${ok.length > 1 ? 's' : ''} as recipes.`); await openRecipesPage(); }
+});
 
 // ---------- Apply to set ----------
 const sd = {step: 1, ids: [], pick: new Set(), excluded: new Set(), adjust: {}, setId: null, timer: null};

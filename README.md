@@ -101,7 +101,7 @@ behind a public reverse proxy.
 |---|---|
 | **Photos** | Thumbnails of the manual album, with a toolbar (count, thumbnail size, Select all, Reload, Process). Click one to open the editor (on a computer it fills the screen, with the album as a filmstrip at the bottom, ‹ › or the arrow keys for the previous/next photo and a Full screen button): drag the line across the picture to compare before and after. The settings are in tabs: **Look** (recipe, LUT, strength), **Light** (exposure, temperature, tint, noise reduction), **Glow** (halation, bloom), **Film** (grain, vignette) and **Border**. RAW files from Olympus / OM System cameras get the lens correction the camera stored in the file (like the camera's own JPEGs); the Crop tab has a switch to turn it off. **100 % view** shows the finished photo at full size (tap the small preview to move it). **Apply to set…** copies the settings to other photos. Tick several pictures to process them all with the current settings. |
 | **Videos** | Videos from the manual album. Click one to pick a look and adjust Light, Colour and Film finish while you watch a frame (drag the time slider to choose which one). "Hold for before" shows the frame without the look, "▶ 4-second preview" renders a short clip so you can judge grain and motion. **Render** runs in the background with a progress bar, time left and Cancel. A switch decides whether videos in the auto album are rendered with the ★ look too (on by default). |
-| **Recipes** | All your saved looks (as many as you like), each with a preview: **+ New recipe**, **★ Use for auto**, Edit in editor, Rename, Duplicate, Delete. Exactly one recipe is the ★ auto recipe: it is used for everything in the auto album and is where the editors start. |
+| **Recipes** | All your saved looks (as many as you like), each with a preview: **+ New recipe**, **Import Lightroom preset…** (see below), **★ Use for auto**, Edit in editor, Rename, Duplicate, Delete. Exactly one recipe is the ★ auto recipe: it is used for everything in the auto album and is where the editors start. |
 | **Compare** | One photo large (centred), with a strip of every LUT (plain: just the LUT at its own strength, without the editor's settings) or every recipe below it: tap a look to see it big, pick another photo from the row on top, hold the picture to see the original, ← / → step through the looks. **Open in editor** opens that photo with the look; in Recipes mode **★ Use for auto** makes it the auto recipe. |
 | **LUTs** | The built-in looks plus your own. Upload `.cube` files or HaldCLUT `.png` files (e.g. the free RawTherapee film simulation collection). Each LUT has a default **strength** (see "Log LUTs and strength" below). Any LUT can be deleted, the built-in ones too: those are only hidden and can be restored under the table. Deleting a LUT that a recipe uses asks first and names the recipe. **Groups**: "+ New group" makes your own groups (rename, reorder, remove); drag a LUT by its handle onto a group, or pick the group in its menu (handy on a phone). The editor's LUT list then has a chip per group to show just that group. Click a group's name to fold it away (remembered on that device); its **In editor** switch hides the group's LUTs from the photo editor without deleting anything. |
 | **History** | Everything processed, with the recipe used. **Undo** moves the JPEG to the Immich trash and puts the RAW back into the manual album, so you can redo it. **Sets** lists the "Apply to set" runs: Details shows progress, failures with the reason, **Retry failed** and **Undo this set**. |
@@ -164,6 +164,16 @@ grain, vignette and border. In the editor's Look tab:
   stops and the log says why; LUT Studio never picks another LUT.
 * Every processed photo keeps a copy of the settings it was made with (in the history), so changing a recipe
   later never changes what happened before.
+
+**Lightroom presets**
+
+Recipes → **Import Lightroom preset…** turns `.xmp` presets (Lightroom Classic / Lightroom / Camera Raw; export
+them from Lightroom with right-click → Export) or older `.lrtemplate` files into recipes, one per preset, named
+after the preset. Pick a LUT for them or leave "No LUT". Exposure, white balance, contrast, highlights, shadows,
+whites, blacks, tone curves, vibrance, saturation, HSL, black & white, split toning, clarity, sharpening, noise
+reduction, grain and vignette are translated to LUT Studio's sliders, so the look is close but not identical.
+Adobe camera profiles (e.g. "Adobe Vivid" or creative profiles), masks, dehaze, texture and camera calibration have no
+equivalent; the import lists what was left out for each preset. Fine-tune the result in the editor like any recipe.
 
 **Noise reduction** (Light tab, optional, off by default): smooths digital noise before everything else,
 colour noise (the blotchy kind small sensors make at high ISO) strongly and brightness noise gently, keeping edges

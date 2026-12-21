@@ -545,6 +545,9 @@ td.act button + button { margin-left: 6px; }
 .lut-upload .up-name { overflow-wrap: anywhere; }
 .lut-upload select { flex: 1 1 240px; max-width: 360px; }
 .lut-upload p { margin: 0; }
+.lr-result { display: grid; gap: 8px; }
+.lr-result:empty { display: none; }
+.lr-item { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--panel2); overflow-wrap: anywhere; }
 .hint.log-hint { margin: 0; padding: 8px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn); }
 .slider.strength { margin-top: 12px; }
 .modal { position: fixed; inset: 0; z-index: 50; background: var(--scrim); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);

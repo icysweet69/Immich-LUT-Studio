@@ -2,7 +2,19 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
-## [0.15.0] - 2026-12-21
+## [0.16.0] - 2026-12-21
+
+### Added
+- **Import Lightroom presets as recipes**: Recipes → "Import Lightroom preset…" takes one or more `.xmp` presets
+  (Lightroom / Camera Raw) or older `.lrtemplate` files and turns each into a new recipe, optionally with a LUT.
+  Exposure, white balance (relative or Kelvin, or Auto), contrast, highlights, shadows, whites, blacks, the
+  parametric and point tone curves (baked into the RGB curve), red/green/blue curves, vibrance, saturation, the HSL
+  mixer, black & white, split toning / colour grading shadows + highlights, clarity, sharpening, luminance noise
+  reduction, grain, post-crop vignette and manual lens correction are translated to LUT Studio's tools. The result
+  is close to Lightroom, not identical. What can't be copied (Adobe profiles, masks, dehaze, texture, calibration,
+  midtone/global colour wheels, crop, ...) is listed after the import. The files are only read, never stored.
+
+ - 2026-12-21
 
 ### Added
 - **First-run setup page**: without an API key in `.env`, the web page asks for the Immich address and API key
