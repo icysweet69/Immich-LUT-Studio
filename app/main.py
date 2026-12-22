@@ -140,13 +140,45 @@ def _setup_page(error="", url=None, status=200):
     return HTMLResponse(SETUP_HTML.format(body=body), status_code=status)
 
 
+def _check_immich_url(url):
+    """The setup page works before anyone can log in, so only accept a plain server address that
+    can be Immich. Returns (clean address, error message)."""
+    import socket
+    from urllib.parse import urlsplit
+    hint = "Enter the address with http:// or https://, e.g. http://192.168.1.50:2283"
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None, hint
+    if parts.scheme not in ("http", "https") or not host or "@" in parts.netloc or parts.query or parts.fragment:
+        return None, hint
+    if parts.path not in ("", "/", "/api", "/api/"):
+        return None, "Enter only the server address, without anything after the port, e.g. http://192.168.1.50:2283"
+    port = port or (443 if parts.scheme == "https" else 80)
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+    except (OSError, UnicodeError):
+        return None, f"Cannot find a server called {host}. Check the address."
+    for addr in found:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        # link-local includes the cloud metadata address 169.254.169.254
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            return None, "This address can't be an Immich server. " + hint
+    return f"{parts.scheme}://{f'[{host}]' if ':' in host else host}:{port}", None
+
+
 def _test_connection(url, key):
     """Try the address and key. Returns (user, error message)."""
     import requests
     from .immich import Immich, ImmichError
     test = Immich(url, key)
+    test.s.max_redirects = 0  # never carry the key on to another address
     try:
         me = test.ping()
+    except requests.TooManyRedirects:
+        return None, f"{url} forwards to another address. Enter the final address (often the https:// one)."
     except requests.RequestException:
         return None, (f"Cannot reach Immich at {url}. Check the address and port, and that this container "
                       "can reach it (same Docker network or the server's IP address).")
@@ -181,7 +213,6 @@ def setup(request: Request, url: str = Form(...), key: str = Form(...)):
     import html as H
     import re
     import time
-    from urllib.parse import urlparse
     if not config.needs_setup():  # only ever on the very first start
         return RedirectResponse("/login", status_code=303)
     ip = request.client.host if request.client else "?"
@@ -190,13 +221,11 @@ def setup(request: Request, url: str = Form(...), key: str = Form(...)):
         count, first = 0, time.time()
     if count >= 10:
         return _setup_page("Too many attempts. Try again in 15 minutes.", url, 429)
-    url = url.strip().rstrip("/")
-    if url.endswith("/api"):
-        url = url[:-4]
-    key = key.strip()
-    parts = urlparse(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
-        return _setup_page("Enter the address with http:// or https://, e.g. http://192.168.1.50:2283", url, 400)
+    url, key = url.strip(), key.strip()
+    clean, error = _check_immich_url(url)
+    if error:
+        return _setup_page(error, url, 400)
+    url = clean
     if not re.fullmatch(r"[A-Za-z0-9_\-+/=.]{16,200}", key):
         return _setup_page("That doesn't look like an Immich API key. Copy it again from Immich.", url, 400)
     me, error = _test_connection(url, key)
