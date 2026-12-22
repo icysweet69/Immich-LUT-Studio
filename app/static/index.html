@@ -70,12 +70,18 @@
 
     <div class="editor" id="editor" style="display:none">
       <div class="ed-top">
-        <button class="ghost small" id="closeEditor" aria-label="Back to the album">‹ Album</button>
+        <button class="ghost small" id="closeEditor" aria-label="Back to the album">‹<span class="lbl"> Album</span></button>
         <span class="ed-name" id="edTopName"></span>
         <span class="ed-desk">
           <button type="button" class="ghost small" id="edPrev" title="Previous photo (←)" aria-label="Previous photo">‹</button>
           <button type="button" class="ghost small" id="edNext" title="Next photo (→)" aria-label="Next photo">›</button>
           <button type="button" class="ghost small" id="edFull" title="Hide the menu and filmstrip (F)">Full screen</button>
+        </span>
+        <span class="ed-ph">
+          <button type="button" class="ghost small" id="edUndo" aria-label="Undo the last change" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4"/></svg></button>
+          <button type="button" class="ghost small" id="edSplit" aria-label="Before / after line" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 6H4v12h5M15 6h5v12h-5"/></svg></button>
+          <button type="button" class="ghost small" id="edMore" aria-label="More" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+          <button type="button" class="small" id="edGo">Process</button>
         </span>
       </div>
       <div class="stage" id="stage">
@@ -115,6 +121,7 @@
           <button type="button" role="tab" data-ptab="film">Film</button>
           <button type="button" role="tab" data-ptab="border">Border</button>
         </div>
+        <div class="tstrip" id="toolStrip" role="group" aria-label="Tools"></div>
         <div class="group" data-group="look">
           <div class="recipe-bar">
             <label class="field-label" for="recipeSel">Recipe</label>
@@ -168,7 +175,9 @@
           <p class="muted small" id="bInfo"></p>
           <p class="group-help">Added around the photo after everything else, so it gets no LUT, grain or vignette. The photo is never cropped or shrunk; the format only adds border.</p>
         </div>
-        <div class="editor-actions">
+        <div class="editor-actions" id="edActions">
+          <p class="muted small sh-only" id="shInfo"></p>
+          <button type="button" class="ghost sh-only" id="shZoom">100 % view</button>
           <button id="processOne">Process this picture</button>
           <button class="ghost" id="setOpen" title="Copy these settings to other photos">Apply to set…</button>
           <button class="ghost" id="resetSliders" title="Every setting back to the recipe">Reset all</button>
@@ -942,6 +951,7 @@ function renderLutGroups() {
       if (state.luts.some(l => l.id === lid)) moveLut(lid, g.dataset.gid); };
   });
 }
+let looksHtml = null;
 function renderLooks() {
   const cur = state.s.lut || '';
   const groups = state.groups?.groups || [];
@@ -960,10 +970,13 @@ function renderLooks() {
   // Keep the list where it was: rebuilding it resets its scroll position in some browsers (Safari, Firefox),
   // so the LUT you just picked jumped out of view.
   const list = $('#lookList'), keep = [list.scrollTop, list.scrollLeft];
-  list.innerHTML = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
+  const html = [...items, ...missing].map(l => `<button type="button" role="radio" aria-checked="${l.id === cur}"
       class="look ${l.id === cur ? 'on' : ''} ${l.source === 'none' ? 'none' : ''} ${l.source === 'missing' ? 'missing' : ''}" data-look="${esc(l.id)}" title="${esc(l.name)}">
-      <span class="nm">${esc(l.name).replace(/_/g, '_<wbr>')}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Used by the favourite recipe">★</span>' : ''}
+      ${phoneEditor() ? `<img class="th" data-th="${esc(l.id)}" alt="">` : ''}<span class="nm">${esc(l.name).replace(/_/g, '_<wbr>')}</span>${l.id && l.id === state.favorite ? '<span class="fv" title="Used by the favourite recipe">★</span>' : ''}
       ${l.source === 'user' ? '<span class="yours">yours</span>' : ''}</button>`).join('');
+  if (looksHtml === html) return loadThumbs();
+  looksHtml = html; list.innerHTML = html;
+  loadThumbs();
   [list.scrollTop, list.scrollLeft] = keep;
   document.querySelectorAll('#lookList .look').forEach(b => b.onclick = () => {
     state.s.lut = b.dataset.look || null; state.s.strength = state.s.lut ? lutStrength(state.s.lut) : null;
@@ -1126,7 +1139,7 @@ async function loadManual() {
       t.classList.toggle('sel', cb.checked); updateProcessBtn(); };
     t.onclick = () => openEditor(id);
   });
-  updateProcessBtn();
+  updateProcessBtn(); markSteps();
 }
 function updateProcessBtn() {
   const n = state.selected.size, total = state.assets.length;
@@ -1271,7 +1284,7 @@ function refreshEditor() {
   $('#recipeReset').disabled = !mod; $('#recipeUpdate').disabled = !mod;
   $('#recipeFav').disabled = !r || r.favorite; $('#recipeFav').classList.toggle('on', !!r?.favorite);
   $('#recipeFavTxt').textContent = r?.favorite ? 'Auto recipe' : 'Use for auto';
-  markTabs();
+  markTabs(); showTools(); noteChange();
 }
 function afterChange(delay) { refreshEditor(); schedulePreview(delay); }
 PS.forEach(([path]) => {
@@ -1417,15 +1430,22 @@ document.querySelectorAll('[data-curve]').forEach(b => b.onclick = () => { state
   const cv = $('#curveCv'); if (!cv) return;
   const at = e => { const r = cv.getBoundingClientRect(), P = 18 / cv.width;
     return [clamp(((e.clientX - r.left) / r.width - P) / (1 - 2 * P), 0, 1), clamp(1 - ((e.clientY - r.top) / r.height - P) / (1 - 2 * P), 0, 1)]; };
-  const near = ([x, y]) => curvePts().findIndex(([px, py]) => Math.hypot(px - x, py - y) < 0.06);
+  const near = ([x, y]) => curvePts().findIndex(([px, py]) => Math.hypot(px - x, py - y) < reach);
+  let reach = 0.06, lastTap = {t: 0, i: -1};
   cv.addEventListener('pointerdown', e => {
     if (e.button > 0) return; e.preventDefault();
+    const touch = e.pointerType === 'touch'; reach = touch ? 0.11 : 0.06;
     const p = at(e), pts = curvePts(); let i = near(p);
+    if (touch) {  // phones do not send a reliable double-click
+      if (i > 0 && i < pts.length - 1 && i === lastTap.i && e.timeStamp - lastTap.t < 350) {
+        lastTap = {t: 0, i: -1}; pts.splice(i, 1); afterChange(0); return; }
+      lastTap = {t: e.timeStamp, i};
+    }
     if (i < 0) {  // tap on the line (or anywhere) adds a point
       if (pts.length >= 16 || pts.some(q => Math.abs(q[0] - p[0]) < 0.02)) return;
       pts.push([+p[0].toFixed(4), +p[1].toFixed(4)]); pts.sort((a, b) => a[0] - b[0]); i = pts.findIndex(q => q[0] === +p[0].toFixed(4));
     }
-    curveDrag = {i}; cv.setPointerCapture(e.pointerId); showCurve();
+    lastTap.i = i; curveDrag = {i}; cv.setPointerCapture(e.pointerId); showCurve();
   });
   cv.addEventListener('pointermove', e => {
     if (!curveDrag) return;
@@ -1437,6 +1457,7 @@ document.querySelectorAll('[data-curve]').forEach(b => b.onclick = () => { state
   const end = () => { if (curveDrag) { curveDrag = null; afterChange(0); } };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   cv.addEventListener('dblclick', e => {
+    if (reach > 0.06) return;  // touch: handled above
     const pts = curvePts(), i = near(at(e));
     if (i > 0 && i < pts.length - 1) { pts.splice(i, 1); afterChange(0); }
   });
@@ -1601,9 +1622,9 @@ function openEditor(id) {
   document.body.classList.toggle('ws', !phoneEditor());
   document.body.classList.toggle('wsfull', !phoneEditor() && edFull());
   $('#edFull').textContent = edFull() ? 'Exit full screen' : 'Full screen';
-  const i = state.assets.findIndex(x => x.id === id);
-  $('#edPrev').disabled = i <= 0; $('#edNext').disabled = i < 0 || i >= state.assets.length - 1;
-  $('#processOne').disabled = a.processed;
+  markSteps();
+  $('#processOne').disabled = $('#edGo').disabled = a.processed;
+  $('#shInfo').textContent = `${a.name} · ${a.date}`; showMoreEd(false);
   $('#processOne').textContent = phoneEditor() ? 'Process' : 'Process this picture';
   closeZoom();
   setSplit(50);
@@ -1611,6 +1632,7 @@ function openEditor(id) {
   $('#compareBox').classList.remove('ready'); fitPreview();
   state.beforeBorder = null;
   refreshEditor(); schedulePreview(0);
+  if (!already) resetUndo();
   if (!phoneEditor()) document.querySelector(`#manualGrid .tile[data-id="${id}"]`)?.scrollIntoView({block: 'nearest', inline: 'center'});
 }
 // Desktop workspace: full screen hides the menu and the filmstrip; the choice is remembered.
@@ -1621,10 +1643,17 @@ function setEdFull(on) {
   $('#edFull').textContent = on ? 'Exit full screen' : 'Full screen';
   fitPreview();
 }
-function stepPhoto(d) {
-  const i = state.assets.findIndex(x => x.id === state.current), a = state.assets[i + d];
-  if (i >= 0 && a) openEditor(a.id);
+// A processed photo leaves the album: its old place is remembered, so previous / next keep working.
+let lastIdx = 0;
+function stepTarget(d) {
+  const i = state.assets.findIndex(x => x.id === state.current);
+  return state.assets[i >= 0 ? i + d : d > 0 ? lastIdx : lastIdx - 1];
 }
+function markSteps() {
+  const i = state.assets.findIndex(x => x.id === state.current); if (i >= 0) lastIdx = i;
+  $('#edPrev').disabled = !stepTarget(-1); $('#edNext').disabled = !stepTarget(1);
+}
+function stepPhoto(d) { const a = stepTarget(d); if (a) openEditor(a.id); }
 $('#edFull').onclick = () => setEdFull(!edFull());
 $('#edPrev').onclick = () => stepPhoto(-1);
 $('#edNext').onclick = () => stepPhoto(1);
@@ -1641,7 +1670,7 @@ const PHONE_MQ = window.matchMedia('(max-width: 700px), (max-height: 500px) and 
 const phoneEditor = () => PHONE_MQ.matches;
 function closeEditor() {
   document.body.classList.remove('editing', 'ws', 'wsfull');
-  $('#editor').style.display = 'none'; closeZoom();
+  $('#editor').style.display = 'none'; closeZoom(); showMoreEd(false);
   document.querySelector(`#manualGrid .tile[data-id="${state.current}"]`)?.scrollIntoView({block: 'center'});
 }
 $('#closeEditor').onclick = () => { if (history.state && history.state.editor) history.back(); else closeEditor(); };
@@ -1650,11 +1679,11 @@ PHONE_MQ.addEventListener?.('change', () => {
   document.body.classList.toggle('editing', phoneEditor());
   document.body.classList.toggle('ws', !phoneEditor());
   document.body.classList.toggle('wsfull', !phoneEditor() && edFull());
-  fitPreview();
+  renderLooks(); showSplit(); fitPreview();
 });
 window.addEventListener('popstate', () => { if (document.body.classList.contains('editing') || document.body.classList.contains('ws')) closeEditor(); });
 document.querySelectorAll('.ptabs [data-ptab]').forEach(b => b.onclick = () => {
-  const was = cropping(); $('#settings').dataset.ptab = b.dataset.ptab; markTabs();
+  const was = cropping(); $('#settings').dataset.ptab = b.dataset.ptab; markTabs(); showTools(); fitPreview();
   if (b.dataset.ptab === 'tone') showCurve();
   if (was !== cropping()) { state.beforeBorder = null; schedulePreview(0); }
 });
@@ -1688,7 +1717,7 @@ async function loadImage(el, url, key) {
   const token = (loading[key] = (loading[key] || 0) + 1);
   const spin = $('#spin');
   active++; failed = false;
-  spin.textContent = 'Rendering… (the first preview of a RAW can take a few seconds)';
+  spin.textContent = $('#compareBox').classList.contains('ready') ? 'Rendering…' : 'Rendering… (the first preview of a RAW can take a few seconds)';
   spin.style.color = ''; spin.style.display = 'block';
   try {
     const r = await fetch(url);
@@ -1731,7 +1760,7 @@ function setSplit(v = splitV) {
   let drag = null;
   const pct = e => { const r = box.getBoundingClientRect(); return (e.clientX - r.left) / r.width * 100; };
   box.addEventListener('pointerdown', e => {
-    if (e.button > 0 || !box.classList.contains('ready') || box.classList.contains('cropping')) return;
+    if (e.button > 0 || !box.classList.contains('ready') || box.classList.contains('cropping') || box.classList.contains('nosplit')) return;
     const onBar = e.target.closest('#bar') || Math.abs(pct(e) - splitV) < 6;
     drag = {x: e.clientX, moved: false, onBar};
     box.setPointerCapture(e.pointerId);
@@ -1753,7 +1782,7 @@ function setSplit(v = splitV) {
     const v = {ArrowLeft: splitV - step, ArrowRight: splitV + step, Home: 0, End: 100}[e.key];
     if (v !== undefined) { e.preventDefault(); setSplit(v); }
   });
-  box.addEventListener('dblclick', () => setSplit(50));
+  box.addEventListener('dblclick', () => { if (!box.classList.contains('nosplit')) setSplit(50); });
 })();
 setSplit();
 
@@ -1762,8 +1791,8 @@ setSplit();
 function fitPreview() {
   if (document.body.classList.contains('editing')) {
     // full-screen phone editor: the picture may fill the stage area
-    const st = $('#stage');
-    document.documentElement.style.setProperty('--preview-max-h', Math.max(120, st.clientHeight - 12) + 'px');
+    const st = $('#stage'), cs = getComputedStyle(st);
+    document.documentElement.style.setProperty('--preview-max-h', Math.max(120, st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) + 'px');
     return;
   }
   if (document.body.classList.contains('ws')) {
@@ -1799,12 +1828,14 @@ $('#afterImg').addEventListener('load', () => {
 const zoom = {cx: 0.5, cy: 0.5, seq: 0, beforeUrl: null};
 function closeZoom() { $('#zoomBox').hidden = true; $('#zoomBtn').classList.remove('on'); }
 $('#zoomBtn').onclick = () => { if (!$('#zoomBox').hidden) return closeZoom();
-  $('#zoomBox').hidden = false; $('#zoomBtn').classList.add('on'); loadZoom(); $('#zoomBox').scrollIntoView({block: 'nearest'}); };
+  $('#zoomBox').hidden = false; $('#zoomBtn').classList.add('on'); loadZoom();
+  if (!phoneEditor()) $('#zoomBox').scrollIntoView({block: 'nearest'}); };
 $('#zoomClose').onclick = closeZoom;
 function zoomUrl(before) {
   const fr = $('#zoomBox').querySelector('.zoom-frame'), dpr = window.devicePixelRatio || 1;
   // one image pixel = one screen pixel
-  const w = Math.min(1600, Math.round(fr.clientWidth * dpr)), h = Math.min(1200, Math.round(Math.min(window.innerHeight * 0.55, 520) * dpr));
+  const w = Math.min(1600, Math.round(fr.clientWidth * dpr)), h = phoneEditor() ? Math.min(1600, Math.round(fr.clientHeight * dpr))
+    : Math.min(1200, Math.round(Math.min(window.innerHeight * 0.55, 520) * dpr));
   return `/api/crop/${state.current}?` + new URLSearchParams({s: JSON.stringify(state.s), cx: zoom.cx, cy: zoom.cy, w, h, before: before ? 1 : 0});
 }
 async function loadZoom() {
@@ -1818,7 +1849,7 @@ async function loadZoom() {
     const u = URL.createObjectURL(await r.blob());
     if (seq !== zoom.seq) return URL.revokeObjectURL(u);
     const img = $('#zoomImg'); if (img.dataset.obj) URL.revokeObjectURL(img.dataset.obj);
-    img.dataset.obj = u; img.src = u; sp.style.display = 'none';
+    img.dataset.obj = u; img.src = u; img.style.transform = ''; sp.style.display = 'none';
   } catch (e) { if (seq === zoom.seq) { sp.textContent = '100 % view failed: ' + e.message; sp.style.color = 'var(--bad)'; } }
 }
 $('#zoomImg').onload = e => { const dpr = window.devicePixelRatio || 1; e.target.style.width = (e.target.naturalWidth / dpr) + 'px'; };
@@ -1829,6 +1860,223 @@ $('#compareBox').addEventListener('click', e => {
   zoom.cx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); zoom.cy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
   loadZoom();
 }, true);
+
+// ---------- phone editor (0.18.0) ----------
+// Each settings tab is split into tools: a strip of buttons above, only the picked tool's controls below,
+// so nothing has to be scrolled. The controls are the same elements the desktop uses.
+// [id, label, elements (selectors inside the tab), settings paths]; a plain string is one slider of PS.
+const sl = (...ps) => ps.map(p => `[data-path="${p}"]`);
+const PHONE_TOOLS = {
+  look: [['lut', 'LUT', ['#lookGroups', '#lookList', '#strengthWrap'], ['lut', 'strength']], ['recipe', 'Recipe', ['.recipe-bar', '.recipe-btns'], []]],
+  crop: [['ratio', 'Ratio', ['.crop-aspects', '#cropInfo'], ['crop']], 'rotate.angle', ['turn', 'Turn / flip', ['.crop-btns'], ['rotate.quarter', 'rotate.flip_h', 'rotate.flip_v']],
+    'lens.distortion', 'lens.vignetting', ['lens', 'Lens profile', ['.auto-opt', '#lensTxt'], ['lens.auto']]],
+  light: ['exposure', 'temp', 'tint', 'basic.contrast', 'basic.highlights', 'basic.shadows', 'basic.whites', 'basic.blacks',
+    ['auto', 'Auto fixes', ['.auto-opt'], ['auto']], ['dn', 'Noise', [...sl('denoise.strength'), '.dn-iso'], ['denoise']]],
+  tone: [['curve', 'Curve', ['#curveCh', '.curve-box', '.finishes'], ['curve']],
+    ['regions', 'Regions', sl('pcurve.highlights', 'pcurve.lights', 'pcurve.darks', 'pcurve.shadows'), ['pcurve.highlights', 'pcurve.lights', 'pcurve.darks', 'pcurve.shadows']],
+    ['splits', 'Region limits', sl('pcurve.split1', 'pcurve.split2', 'pcurve.split3'), ['pcurve.split1', 'pcurve.split2', 'pcurve.split3']]],
+  colour: [['hsl', 'Colours', ['#hslBands', '[data-hband]'], ['hsl']], ['grade', 'Grading', ['#gradeWheels', '[data-gwheel]'], GRADE_WHEELS.flatMap(([w]) => ['sat', 'hue', 'lum'].map(k => `split.${w}_${k}`))],
+    ['blend', 'Grading mix', sl('split.blending', 'split.balance'), ['split.blending', 'split.balance']],
+    ...['red', 'green', 'blue'].map(c => ['cal' + c, `Calib. ${c}`, sl(`calib.${c}_hue`, `calib.${c}_sat`), [`calib.${c}_hue`, `calib.${c}_sat`]]), 'calib.shadow_tint'],
+  detail: [['sharp', 'Sharpening', sl('detail.sharpen', 'detail.radius'), ['detail.sharpen', 'detail.radius']], 'detail.texture', 'detail.clarity', 'detail.dehaze'],
+  glow: [['quick', 'Quick', ['.finishes'], []], ['hal', 'Halation', ['[data-path^="halation."]'], ['halation']], ['bloom', 'Bloom', ['[data-path^="bloom."]'], ['bloom']]],
+  film: [['quick', 'Quick', ['.finishes'], []], ['grain', 'Grain', ['[data-path^="grain."]'], ['grain']], ['vig', 'Vignette', ['[data-path="vignette"]', '[data-path^="vig."]'], ['vignette', 'vig']]],
+  border: [['preset', 'Presets', ['#bPresets', '#bInfo'], []], ['size', 'Size', ['.b-opts', '#bSides'], ['border.top', 'border.bottom', 'border.left', 'border.right']],
+    ['colour', 'Colour', ['.b-colour'], ['border.color']], ['line', 'Line, corners', ['#bExtras'], ['border.line', 'border.line_color', 'border.radius', 'border.outer_radius', 'border.corner_bg']],
+    ['format', 'Format', ['.b-format'], ['border.format', 'border.orient']]],
+};
+const curTool = {};
+Object.entries(PHONE_TOOLS).forEach(([g, list]) => {
+  const box = document.querySelector(`#settings .group[data-group="${g}"]`);
+  PHONE_TOOLS[g] = list.map(t => typeof t === 'string' ? [t, PS.find(x => x[0] === t)[1], sl(t), [t], true] : t);
+  PHONE_TOOLS[g].forEach(([id, , sels]) => {
+    const els = sels.flatMap(s => [...box.querySelectorAll(s)]);
+    // only the tool's own top elements (not, say, the colour row inside the corner settings)
+    els.filter(el => !el.parentElement.closest('[data-tool]')).forEach(el => el.dataset.tool = id);
+    if (els.length < 3 && els.filter(el => el.matches('.slider')).length === 1) els.forEach(el => el.classList.add('solo'));
+  });
+  curTool[g] = PHONE_TOOLS[g][0][0];
+});
+// − / + for a single step (hold to repeat), next to the value of a slider that has the panel to itself
+document.querySelectorAll('#settings .slider.solo').forEach(row => {
+  const el = row.querySelector('input[type=range]'), out = row.querySelector('output'), name = row.querySelector('label').textContent;
+  [[-1, '−', 'Less'], [1, '+', 'More']].forEach(([d, sign, word]) => {
+    const b = document.createElement('button'); let t;
+    b.type = 'button'; b.className = 's-step'; b.textContent = sign; b.setAttribute('aria-label', `${word} ${name}`);
+    const go = () => { el.value = +(+el.value + d * +el.step).toFixed(2); el.dispatchEvent(new Event('input')); };
+    b.onclick = () => { if (!b.held) go(); b.held = false; };
+    b.onpointerdown = () => { b.held = false; t = setTimeout(() => { b.held = true; t = setInterval(go, 70); }, 400); };
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => { clearTimeout(t); clearInterval(t); }));
+    b.oncontextmenu = e => e.preventDefault();
+    out[d < 0 ? 'before' : 'after'](b);
+  });
+});
+let stripHtml = null;
+function showTools() {
+  const g = $('#settings').dataset.ptab, b = base(), s = norm(state.s), strip = $('#toolStrip');
+  document.querySelectorAll(`#settings .group[data-group="${g}"] [data-tool]`).forEach(el => el.classList.toggle('tool-off', el.dataset.tool !== curTool[g]));
+  if (!phoneEditor()) return;
+  const html = PHONE_TOOLS[g].map(([id, label, , paths, one]) => {
+    const ch = paths.some(p => JSON.stringify(getP(s, p)) !== JSON.stringify(getP(b, p)));
+    return `<button type="button" class="chip ${curTool[g] === id ? 'on' : ''} ${ch ? 'changed' : ''}" aria-pressed="${curTool[g] === id}" data-t="${id}">${label}${
+      ch ? `<b>${one ? esc(pfmt(id, getP(s, id))) : '•'}</b>` : ''}</button>`; }).join('')
+    + (g !== 'look' && groupChanged(g) ? '<button type="button" class="chip t-reset" data-treset>↺ Reset tab</button>' : '');
+  if (html === stripHtml) return;
+  const keep = strip.dataset.g === g ? strip.scrollLeft : 0;
+  stripHtml = html; strip.innerHTML = html; strip.dataset.g = g; strip.scrollLeft = keep;
+}
+$('#toolStrip').onclick = e => {
+  const b = e.target.closest('button'), g = $('#settings').dataset.ptab; if (!b) return;
+  if ('treset' in b.dataset) return document.querySelector(`[data-greset="${g}"]`).click();
+  curTool[g] = b.dataset.t; showTools(); if (g === 'tone') showCurve();
+  const on = $('#toolStrip .on'), st = $('#toolStrip');
+  st.scrollTo({left: on.offsetLeft - (st.clientWidth - on.offsetWidth) / 2, behavior: 'smooth'});
+};
+const TAB_ICONS = {look: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6-5.3-3-5.3 3 1.2-6-4.5-4.1 6-.7z', crop: 'M7 2v15h15M2 7h15v15',
+  light: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.7 1.7M17.3 17.3L19 19M5 19l1.7-1.7M17.3 6.7L19 5',
+  tone: 'M4 4v16h16M4 20C12 20 12 6 20 5', colour: 'M12 3s-6 6.5-6 11a6 6 0 0 0 12 0c0-4.5-6-11-6-11z', detail: 'M12 4l8.5 16h-17z',
+  glow: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4', border: 'M3 4h18v16H3zM7 8h10v8H7z'};
+document.querySelectorAll('#settings .ptabs [data-ptab]').forEach(b => b.insertAdjacentHTML('afterbegin',
+  `<svg class="tico" viewBox="0 0 24 24" aria-hidden="true"><path d="${TAB_ICONS[b.dataset.ptab]}"/></svg>`));
+
+// LUT buttons show this photo with the LUT (loaded when they scroll into view, two at a time)
+const thumbs = {photo: null, url: {}, queue: [], busy: 0};
+const thumbKey = id => id + '|' + lutStrength(id);
+const thumbSeen = window.IntersectionObserver ? new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return;
+  thumbSeen.unobserve(e.target); thumbs.queue.push(e.target.dataset.th); nextThumb(); }), {rootMargin: '0px 80px'}) : null;
+function loadThumbs() {
+  if (!phoneEditor() || !state.current || !thumbSeen) return;
+  if (thumbs.photo !== state.current) {
+    Object.values(thumbs.url).forEach(u => URL.revokeObjectURL(u));
+    thumbs.photo = state.current; thumbs.url = {}; thumbs.queue = [];
+    document.querySelectorAll('#lookList .th').forEach(i => { i.removeAttribute('src'); delete i.dataset.seen; });
+  }
+  document.querySelectorAll('#lookList .th').forEach(i => {
+    const u = thumbs.url[thumbKey(i.dataset.th)];
+    if (u) { if (i.src !== u) i.src = u; } else if (!i.dataset.seen) { i.dataset.seen = 1; thumbSeen.observe(i); }
+  });
+}
+async function nextThumb() {
+  if (thumbs.busy >= 2 || !thumbs.queue.length) return;
+  const id = thumbs.queue.shift(), k = thumbKey(id), photo = thumbs.photo;
+  if (thumbs.url[k]) return nextThumb();
+  thumbs.busy++;
+  try {
+    const r = await fetch(previewUrl(photo, 240, id ? {lut: id, strength: lutStrength(id)} : {}, !id));
+    if (r.ok && photo === thumbs.photo) { thumbs.url[k] = URL.createObjectURL(await r.blob()); loadThumbs(); }
+  } catch (e) { /* the button still has its name */ }
+  thumbs.busy--; nextThumb();
+}
+
+// Undo: a step is stored once the settings have been still for half a second
+const undo = {stack: [], cur: null, t: 0};
+const undoSnap = () => JSON.stringify({s: state.s, r: state.recipeId});
+function storeStep() {
+  clearTimeout(undo.t); const n = undoSnap();
+  if (undo.cur !== null && n !== undo.cur) { undo.stack.push(undo.cur); if (undo.stack.length > 60) undo.stack.shift(); }
+  undo.cur = n; $('#edUndo').disabled = !undo.stack.length;
+}
+function noteChange() { clearTimeout(undo.t); undo.t = setTimeout(storeStep, 500); }
+function resetUndo() { undo.stack = []; undo.cur = null; storeStep(); }
+$('#edUndo').onclick = () => {
+  storeStep(); const p = undo.stack.pop(); if (!p) return;
+  const o = JSON.parse(p); undo.cur = p; state.s = o.s; state.recipeId = o.r; $('#recipeSel').value = o.r || '';
+  afterChange(0); storeStep();
+};
+
+// Top bar: before/after line on or off, more menu, process
+const splitOn = () => { try { return localStorage.getItem('ils-phsplit') === '1'; } catch (e) { return false; } };
+function showSplit() {
+  $('#compareBox').classList.toggle('nosplit', phoneEditor() && !splitOn());
+  $('#edSplit').classList.toggle('on', splitOn()); $('#edSplit').setAttribute('aria-pressed', splitOn());
+}
+$('#edSplit').onclick = () => { try { localStorage.setItem('ils-phsplit', splitOn() ? '0' : '1'); } catch (e) {} setSplit(50); showSplit(); };
+showSplit();
+function showMoreEd(on) { document.body.classList.toggle('ed-more', on); $('#edMore').setAttribute('aria-expanded', on); }
+$('#edMore').onclick = e => { e.stopPropagation(); showMoreEd(!document.body.classList.contains('ed-more')); };
+document.addEventListener('click', e => { if (document.body.classList.contains('ed-more') && !e.target.closest('#shInfo')) showMoreEd(false); });
+$('#shZoom').onclick = () => zoomAt(0.5, 0.5);
+$('#edGo').onclick = e => state.current && startProcess(e.currentTarget, [state.current]);
+
+// Photo without the line: hold = before, double tap or pinch out = 100 % view at that spot
+function zoomAt(cx, cy) { zoom.cx = clamp(cx, 0, 1); zoom.cy = clamp(cy, 0, 1); $('#zoomNote').textContent = '100 % · drag to move';
+  $('#zoomBox').hidden = false; $('#zoomBtn').classList.add('on'); loadZoom(); }
+(() => {
+  const box = $('#compareBox'), pts = new Map(); let t = 0, down = 0, last = 0, dist = 0;
+  const off = () => { clearTimeout(t); box.classList.remove('hold'); };
+  const rel = (x, y) => { const r = $('#afterImg').getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; };
+  const gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  box.addEventListener('pointerdown', e => {
+    if (!box.classList.contains('nosplit') || !box.classList.contains('ready') || box.classList.contains('cropping')) return;
+    pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); try { box.setPointerCapture(e.pointerId); } catch (err) {}
+    off(); down = e.timeStamp;
+    if (pts.size === 1) t = setTimeout(() => box.classList.add('hold'), 180); else if (pts.size === 2) { dist = gap(); last = 0; }
+  });
+  box.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pts.size === 2 && gap() > dist * 1.2 + 10) { const [a, b] = [...pts.values()]; pts.clear(); off(); zoomAt(...rel((a.x + b.x) / 2, (a.y + b.y) / 2)); }
+  });
+  const up = e => {
+    if (!pts.delete(e.pointerId)) return;
+    off(); if (e.type !== 'pointerup' || pts.size || e.timeStamp - down > 250) return;
+    if (e.timeStamp - last < 350) { last = 0; zoomAt(...rel(e.clientX, e.clientY)); } else last = e.timeStamp;
+  };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  box.addEventListener('contextmenu', e => { if (phoneEditor()) e.preventDefault(); });
+  // 100 % view: drag to look around, the new part is rendered when you let go
+  const fr = document.querySelector('.zoom-frame'), img = $('#zoomImg'); let d = null;
+  fr.addEventListener('pointerdown', e => { if (!phoneEditor() || d || !state.photo) return; e.preventDefault(); fr.setPointerCapture(e.pointerId); d = {x: e.clientX, y: e.clientY}; });
+  fr.addEventListener('pointermove', e => { if (d) img.style.transform = `translate(${e.clientX - d.x}px, ${e.clientY - d.y}px)`; });
+  fr.addEventListener('pointercancel', () => { d = null; img.style.transform = ''; });
+  fr.addEventListener('pointerup', e => {
+    if (!d) return; const dpr = window.devicePixelRatio || 1, {fw, fh} = state.photo, dx = e.clientX - d.x, dy = e.clientY - d.y; d = null;
+    if (Math.hypot(dx, dy) < 4) { img.style.transform = ''; return; }
+    const move = (c, by, view, full) => { const half = Math.min(0.5, view * dpr / full / 2); return clamp(clamp(c, half, 1 - half) - by * dpr / full, half, 1 - half); };
+    zoom.cx = move(zoom.cx, dx, fr.clientWidth, fw); zoom.cy = move(zoom.cy, dy, fr.clientHeight, fh); loadZoom();
+  });
+})();
+
+// Sliders on a phone: put the finger anywhere on the row and move it. The value moves by the same amount instead
+// of jumping to the finger; double tap resets. While dragging, small drafts keep the photo up to date.
+const slide = {on: null, frame: 0, busy: false, lastTap: 0, lastEl: null};
+async function draft() {
+  if (slide.busy || !slide.on || !document.body.classList.contains('editing') || cropping()) return;
+  const url = previewUrl(state.current, 640, state.s, false), token = loading.after;
+  if (url === slide.url) return;
+  slide.busy = true; slide.url = url;
+  try {
+    const r = await fetch(url), blob = r.ok ? await r.blob() : null, el = $('#afterImg');
+    if (blob && token === loading.after && slide.url === url) { if (el.dataset.obj) URL.revokeObjectURL(el.dataset.obj); el.src = el.dataset.obj = URL.createObjectURL(blob); }
+  } catch (e) { /* the full preview follows */ }
+  slide.busy = false; draft();
+}
+['#settings', '#vSettings'].forEach(sel => {
+  const panel = $(sel), active = () => document.body.classList.contains('editing') || document.body.classList.contains('vediting');
+  panel.addEventListener('touchstart', e => {
+    const row = e.target.closest('.slider, .bside');
+    if (!active() || !row || e.touches.length > 1 || e.target.closest('button, input:not([type=range]), select')) return;
+    const el = row.querySelector('input[type=range]'), p = e.touches[0];
+    if (e.target === el) e.preventDefault();  // no native jump to the finger
+    slide.on = {el, x: p.clientX, y: p.clientY, v: +el.value, w: Math.max(120, el.clientWidth - 26), moved: false};
+  }, {passive: false});
+  panel.addEventListener('touchmove', e => {
+    const d = slide.on, p = e.touches[0]; if (!d) return;
+    const dx = p.clientX - d.x, dy = p.clientY - d.y;
+    if (!d.moved) { if (Math.hypot(dx, dy) < 5) return; if (Math.abs(dy) > Math.abs(dx)) { slide.on = null; return; } d.moved = true; d.x += dx; return; }
+    if (e.cancelable) e.preventDefault();
+    d.next = d.v + dx / d.w * (d.el.max - d.el.min);
+    cancelAnimationFrame(slide.frame);
+    slide.frame = requestAnimationFrame(() => { const was = d.el.value; d.el.value = d.next; if (d.el.value !== was) { d.el.dispatchEvent(new Event('input')); draft(); } });
+  }, {passive: false});
+  const end = e => {
+    const d = slide.on; if (!d) return; slide.on = null; slide.url = null;
+    if (d.moved) { if (document.body.classList.contains('editing')) schedulePreview(120); return; }
+    if (e.type === 'touchend' && slide.lastEl === d.el && e.timeStamp - slide.lastTap < 350) { slide.lastEl = null; d.el.dispatchEvent(new Event('dblclick')); }
+    else { slide.lastEl = d.el; slide.lastTap = e.timeStamp; }
+  };
+  panel.addEventListener('touchend', end); panel.addEventListener('touchcancel', end);
+});
 const zoomBefore = async on => {
   const img = $('#zoomImg');
   if (!on) { if (img.dataset.obj) img.src = img.dataset.obj; return; }
