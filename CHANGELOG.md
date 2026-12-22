@@ -2,6 +2,13 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.17.1] - 2026-12-22
+
+### Security
+- **First-run setup page** (only shown before LUT Studio is connected) is stricter about the Immich address: plain
+  server addresses only, no link-local or multicast addresses, and the connection test no longer follows
+  redirects, so the API key is never passed on to another address.
+
 ## [0.17.0] - 2026-12-21
 
 ### Added
