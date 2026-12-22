@@ -2,6 +2,24 @@
 
 All notable changes to Immich LUT Studio. Versions follow major.minor.patch.
 
+## [0.18.0] - 2026-12-22
+
+### Changed
+- **New photo editor on phones.** The computer layout stays the same.
+  - The nine tabs are all visible at the bottom. Each tab is split into tools, and only the picked tool's controls
+    are shown, so there is no scrolling through long lists of sliders. The photo gets the space that is saved.
+  - LUTs are shown as small pictures of your photo with that LUT.
+  - Sliders move with the finger from anywhere on their row instead of jumping to it, have − / + buttons for
+    single steps, and reset on a double tap. The photo updates while you drag.
+  - The photo is shown without the before/after line: hold it to see the original. The line can be switched on.
+  - Double-tap or pinch the photo for the 100 % view, and drag to look around in it.
+  - New in the top bar: undo, previous / next photo, and Process. Apply to set and Reset all are in the "…" menu.
+  - Crop corners and tone curve points are easier to grab; double-tap a curve point to remove it.
+- Phone album: more photos on the first screen and larger tick boxes. Video editor on phones: compact sliders.
+### Fixed
+- The Tone tab's controls overlapped on phones.
+- Previous / next photo stopped working once the open photo had been processed and left the album.
+
 ## [0.17.1] - 2026-12-22
 
 ### Security

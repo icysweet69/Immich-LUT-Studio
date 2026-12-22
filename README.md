@@ -291,8 +291,11 @@ intensity at full size; the pattern itself is new).
   is moving film grain, so it can look a little different from the still grain.
 * Short messages ("Started…", errors) appear at the bottom of the page and fade away by themselves.
 * The page works on a phone too: the tabs sit in a row under the title and the History list turns into cards.
-  Opening a picture on a phone shows a full-screen editor with the settings in tabs below the picture;
-  "‹ Album" or the phone's back button returns to the album.
+  Opening a picture on a phone shows a full-screen editor: tabs at the bottom, a strip of tools above them, and only
+  the picked tool's controls in between. Hold the photo to see it without the look, double-tap or pinch it for the
+  100 % view (drag to look around). Put a finger anywhere on a slider's row and move it; double-tap the row to
+  reset it. The top bar has previous / next photo, undo, the before/after line, a menu (100 % view, Apply to set,
+  Reset all) and Process. "‹ Album" or the phone's back button returns to the album.
 
 ## 5. Updating to a new version
 
